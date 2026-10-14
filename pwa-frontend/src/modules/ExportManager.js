@@ -40,10 +40,15 @@ export function initExportManager(options) {
     };
 
     if (exportRetrospectiveBtn) {
-        exportRetrospectiveBtn.addEventListener("click", () => {
+        exportRetrospectiveBtn.addEventListener("click", async () => {
             const isSplitByTwo = typeof getIsSplitByTwoEnabled === "function" ? getIsSplitByTwoEnabled() : Boolean(isSplitByTwoEnabled);
-            exportRetrospectivePdfReport({ TransactionService, getTransactions, showNotification, isSplitByTwoEnabled: isSplitByTwo });
-            notifyExportSuccess();
+            exportRetrospectiveBtn.disabled = true;
+            try {
+                const opened = await exportRetrospectivePdfReport({ TransactionService, getTransactions, showNotification, isSplitByTwoEnabled: isSplitByTwo });
+                if (opened) notifyExportSuccess();
+            } finally {
+                exportRetrospectiveBtn.disabled = false;
+            }
         });
     }
 

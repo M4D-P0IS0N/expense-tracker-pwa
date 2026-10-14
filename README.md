@@ -132,6 +132,7 @@ This project is for personal use. Feel free to fork and adapt for your own needs
 - Installment edits run in one Supabase transaction under the caller's RLS. Legacy installments are linked only when purchase metadata and month offsets match. Ambiguous duplicates and legacy recurring series without a group are rejected for manual review. Reducing the total requires explicitly deleting excess installments first; editing never silently deletes financial rows.
 - Calibration requires successful cloud persistence. Transaction reads and backups paginate beyond the API page limit; failures are not reported as empty data or a zero balance.
 - Notes retain a local copy and attempt cloud synchronization. The save label explicitly confirms device storage; inspect connectivity before relying on another device.
+- Retrospectiva opens a browser window immediately when tapped, including on iOS, then loads the annual report in that window for printing or saving as PDF. Blocked pop-ups, a closed report window and generation failures do not report success or award export XP. Allow pop-ups for the app if the browser blocks opening the report.
 - Password recovery is unchanged; it remains managed through Supabase for this personal app.
 
 Run `npm test` and `npm run build` inside `pwa-frontend`. Regression tests exercise real DOM rendering, malformed backups, account isolation, pagination and persistence errors. `npm audit` checks known dependency advisories.
