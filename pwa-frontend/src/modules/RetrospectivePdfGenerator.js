@@ -1,3 +1,4 @@
+import { escapeHtml } from '../utils/escapeHtml.js';
 // --- Retrospective PDF Generator Module ---
 // Generates a year-to-date comparative analysis PDF report from January up to the current month,
 // taking into account whether split-by-two (dividir por 2) was active in each respective month.
@@ -187,7 +188,19 @@ function renderDoughnutChart(categoryData) {
 }
 
 export async function exportRetrospectivePdfReport({ TransactionService, getTransactions, showNotification, isSplitByTwoEnabled = false }) {
+    let reportWindow;
+    let reportUrl;
     try {
+        // Reserve the window during the click; iOS may block a new popup after awaiting data.
+        reportWindow = window.open("about:blank", "_blank");
+        if (!reportWindow) {
+            const message = "Não foi possível abrir a Retrospectiva. Permita os pop-ups do app e tente novamente.";
+            if (showNotification) showNotification(message, "warning");
+            else alert(message);
+            return false;
+        }
+        reportWindow.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Gerando Retrospectiva</title></head><body><p role="status">Gerando Retrospectiva Anual… Aguarde.</p></body></html>');
+        reportWindow.document.close();
         if (showNotification) showNotification("Gerando Retrospectiva Anual...", "info");
 
         let allTransactions = [];
@@ -203,9 +216,17 @@ export async function exportRetrospectivePdfReport({ TransactionService, getTran
         }
 
         if (!allTransactions || allTransactions.length === 0) {
+            if (!reportWindow.closed) reportWindow.close();
             if (showNotification) showNotification("Nenhuma transação encontrada para gerar a Retrospectiva.", "warning");
             else alert("Nenhuma transação encontrada para gerar a Retrospectiva.");
-            return;
+            return false;
+        }
+
+        if (reportWindow.closed) {
+            const message = "A janela da Retrospectiva foi fechada. Clique em Retrospectiva para tentar novamente.";
+            if (showNotification) showNotification(message, "warning");
+            else alert(message);
+            return false;
         }
 
         const now = new Date();
@@ -338,11 +359,11 @@ export async function exportRetrospectivePdfReport({ TransactionService, getTran
             }
 
             return `<tr>
-                <td>${dateStr}</td>
-                <td style="font-weight:600;">${t.description || "Sem descrição"}</td>
-                <td>${normalizeCategory(t.category).full}</td>
+                <td>${escapeHtml(dateStr)}</td>
+                <td style="font-weight:600;">${escapeHtml(t.description || "Sem descrição")}</td>
+                <td>${escapeHtml(normalizeCategory(t.category).full)}</td>
                 <td style="color:#dc2626; font-weight:700;">${formatCurrency(effectiveAmt)}</td>
-                <td>${detailsList.join(" | ") || "-"}</td>
+                <td>${escapeHtml(detailsList.join(" | ") || "-")}</td>
             </tr>`;
         }).join("");
 
@@ -477,12 +498,17 @@ export async function exportRetrospectivePdfReport({ TransactionService, getTran
 </html>`;
 
         const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        window.open(url, "_blank");
+        reportUrl = URL.createObjectURL(blob);
+        reportWindow.location.replace(reportUrl);
 
-        if (showNotification) showNotification("Retrospectiva Anual gerada com sucesso!", "success");
+        if (showNotification) showNotification("Retrospectiva Anual aberta no navegador!", "success");
+        return true;
     } catch (err) {
+        if (reportWindow && !reportWindow.closed) reportWindow.close();
+        if (reportUrl) URL.revokeObjectURL(reportUrl);
         console.error("Erro ao gerar relatório de Retrospectiva:", err);
         if (showNotification) showNotification("Erro ao gerar Retrospectiva em PDF.", "error");
+        else alert("Erro ao gerar Retrospectiva em PDF.");
+        return false;
     }
 }

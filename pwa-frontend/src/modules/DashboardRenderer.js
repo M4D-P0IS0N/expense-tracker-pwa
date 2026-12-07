@@ -1,3 +1,4 @@
+import { escapeHtml } from '../utils/escapeHtml.js';
 import { getEffectiveTransactionAmount } from '../utils/splitTransactionAmount.js';
 import {
   buildCategoryBreakdownData,
@@ -13,14 +14,7 @@ function formatAbsoluteCurrency(value) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Math.abs(value));
 }
 
-function escapeHtml(unsafeText) {
-  return String(unsafeText)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
+
 
 function formatTooltipDate(dateString) {
   if (!dateString) return '--/--/----';
@@ -36,7 +30,7 @@ function buildCategoryTooltipMarkup(categoryTransactions, isSplitByTwoEnabled) {
     .map((transaction) => {
       const descriptionLabel = transaction.description?.trim() || 'Sem descrição';
       const installmentLabel = transaction.total_installments > 1
-        ? ` <span class="text-[9px] font-bold text-amber-300">#${transaction.installment_number}/${transaction.total_installments}</span>`
+        ? ` <span class="text-[9px] font-bold text-amber-300">#${escapeHtml(transaction.installment_number)}/${escapeHtml(transaction.total_installments)}</span>`
         : '';
       const subcategoryName = normalizeSubcategory(transaction.subcategory);
       const subcategoryBadge = subcategoryName
@@ -104,7 +98,7 @@ function renderSubcategoryRankingView({ dashCategories, expenses, isSplitByTwoEn
               <span class="text-slate-500 font-normal">(${item.percentOfTotal}%)</span>
             </span>
           </div>
-          <button type="button" tabindex="0" aria-label="${accessibilityLabel}" class="relative z-10 block w-full cursor-help rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
+          <button type="button" tabindex="0" aria-label="${accessibilityLabel}" class="dashboard-bar-trigger relative z-10 block w-full cursor-help rounded-full border-0 bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
             <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
               <div class="h-full bg-indigo-400 subcategory-ranking-bar rounded-full transition-all duration-700" style="width: ${Math.max(item.percentOfTotal, 2)}%"></div>
             </div>
@@ -239,13 +233,13 @@ function renderCategoryBreakdown({ dashCategories, expenses, totalExpense, isSpl
       <div class="group relative">
         <div class="flex items-center justify-between gap-2 mb-1">
           <div class="text-xs font-bold text-slate-300 flex items-center flex-wrap gap-y-0.5 min-w-0">
-            <span class="truncate">${iconLabel} ${escapeHtml(normalizedCategoryName)}</span>
+            <span class="truncate">${escapeHtml(iconLabel)} ${escapeHtml(normalizedCategoryName)}</span>
             ${budgetWarning}
             ${expandTriggerMarkup}
           </div>
           <span class="text-xs font-bold text-white shrink-0">R$ ${amount.toFixed(2)} <span class="text-slate-500 font-normal">(${progressPercent}%)</span></span>
         </div>
-        <button type="button" tabindex="0" aria-label="${accessibilityLabel}" class="relative z-10 block w-full cursor-help rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
+        <button type="button" tabindex="0" aria-label="${accessibilityLabel}" class="dashboard-bar-trigger relative z-10 block w-full cursor-help rounded-full border-0 bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
           <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
             <div class="h-full ${barColor} rounded-full transition-all duration-1000" style="width: ${progressPercent}%"></div>
           </div>
@@ -256,7 +250,7 @@ function renderCategoryBreakdown({ dashCategories, expenses, totalExpense, isSpl
             <p class="text-[11px] font-bold text-white">${formatAbsoluteCurrency(amount)}</p>
           </div>
           <div class="mb-2 flex items-center justify-between gap-3">
-            <p class="truncate text-xs font-semibold text-slate-200">${iconLabel} ${escapeHtml(normalizedCategoryName)}</p>
+            <p class="truncate text-xs font-semibold text-slate-200">${escapeHtml(iconLabel)} ${escapeHtml(normalizedCategoryName)}</p>
             <p class="text-[10px] text-slate-400">${categoryTransactions.length} item(ns)</p>
           </div>
           <div class="max-h-52 space-y-2 overflow-y-auto pr-1">
@@ -349,7 +343,7 @@ function renderCreditCardBreakdown({ dashCreditCards, expenses, totalExpense, is
     const progressPercent = totalExpense > 0 ? Math.round((amount / totalExpense) * 100) : 0;
     dashCreditCards.innerHTML += `
       <div class="flex items-center justify-between mb-1">
-        <span class="text-xs font-bold text-slate-300 flex items-center"><span class="material-symbols-outlined text-[14px] text-slate-400 mr-1">credit_card</span> ${cardName}</span>
+        <span class="text-xs font-bold text-slate-300 flex items-center"><span class="material-symbols-outlined text-[14px] text-slate-400 mr-1">credit_card</span> ${escapeHtml(cardName)}</span>
         <span class="text-xs font-bold text-white">R$ ${amount.toFixed(2)} <span class="text-slate-500 font-normal">(${progressPercent}%)</span></span>
       </div>
       <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden mb-3">

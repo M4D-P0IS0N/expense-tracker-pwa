@@ -1,6 +1,13 @@
+import { accountStorage, getStorageAccount } from './accountStorage.js';
 import { supabase } from './supabaseClient.js';
 import { AuthService } from './AuthService.js';
 import { normalizeCategory, normalizeSubcategory } from '../utils/categoryUtils.js';
+
+function getActiveStorage() {
+  if (getStorageAccount()) return accountStorage;
+  if (typeof localStorage !== 'undefined') return localStorage;
+  return null;
+}
 
 async function getCurrentUserId() {
   try {
@@ -37,9 +44,10 @@ export class SubcategoryService {
   static storageKey = '@appdecustos/subcategories';
 
   static getCachedMap() {
-    if (typeof localStorage === 'undefined') return {};
+    const storage = getActiveStorage();
+    if (!storage) return {};
     try {
-      const raw = localStorage.getItem(this.storageKey);
+      const raw = storage.getItem(this.storageKey);
       if (!raw) return {};
       const parsed = JSON.parse(raw);
       return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
@@ -50,9 +58,10 @@ export class SubcategoryService {
   }
 
   static saveCachedMap(map) {
-    if (typeof localStorage === 'undefined') return;
+    const storage = getActiveStorage();
+    if (!storage) return;
     try {
-      localStorage.setItem(this.storageKey, JSON.stringify(map || {}));
+      storage.setItem(this.storageKey, JSON.stringify(map || {}));
     } catch (err) {
       console.warn('Erro ao salvar subcategorias no cache local:', err);
     }
