@@ -85,10 +85,10 @@ function renderSubcategoryRankingView({ dashCategories, expenses, isSplitByTwoEn
         : 'top-full mt-2 origin-top';
 
       return `
-        <div class="group relative mb-3">
+        <div class="mb-3">
           <div class="flex items-center justify-between gap-2 mb-1">
             <span class="text-xs font-bold text-slate-300 flex items-center gap-1 min-w-0 truncate">
-              <span>${item.categoryEmoji}</span>
+              <span>${escapeHtml(item.categoryEmoji)}</span>
               <span class="text-slate-400 font-medium truncate">${escapeHtml(item.categoryName)}</span>
               <span class="text-slate-500">›</span>
               <span class="text-white truncate">${escapeHtml(item.subcategoryName)}</span>
@@ -98,22 +98,24 @@ function renderSubcategoryRankingView({ dashCategories, expenses, isSplitByTwoEn
               <span class="text-slate-500 font-normal">(${item.percentOfTotal}%)</span>
             </span>
           </div>
-          <button type="button" tabindex="0" aria-label="${accessibilityLabel}" class="dashboard-bar-trigger relative z-10 block w-full cursor-help rounded-full border-0 bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
-            <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
-              <div class="h-full bg-indigo-400 subcategory-ranking-bar rounded-full transition-all duration-700" style="width: ${Math.max(item.percentOfTotal, 2)}%"></div>
-            </div>
-          </button>
-          <div class="invisible absolute left-0 ${tooltipPositionClass} z-30 w-[min(22rem,calc(100vw-3rem))] max-w-sm rounded-2xl border border-slate-700 bg-slate-900/95 p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover:visible group-hover:scale-100 group-hover:opacity-100 group-focus-within:visible group-focus-within:scale-100 group-focus-within:opacity-100 pointer-events-auto scale-95">
-            <div class="mb-2 flex items-center justify-between gap-3">
-              <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">Composição da subcategoria</p>
-              <p class="text-[11px] font-bold text-white">${formatAbsoluteCurrency(item.amount)}</p>
-            </div>
-            <div class="mb-2 flex items-center justify-between gap-3">
-              <p class="truncate text-xs font-semibold text-slate-200">${item.categoryEmoji} ${escapeHtml(item.categoryName)} › ${escapeHtml(item.subcategoryName)}</p>
-              <p class="text-[10px] text-slate-400">${item.percentOfCategory}% da cat. • ${item.transactions.length} item(ns)</p>
-            </div>
-            <div class="max-h-52 space-y-2 overflow-y-auto pr-1">
-              ${tooltipMarkup}
+          <div class="group relative">
+            <button type="button" tabindex="0" aria-label="${accessibilityLabel}" class="dashboard-bar-trigger relative z-10 block w-full cursor-help rounded-full border-0 bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
+              <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full bg-indigo-400 subcategory-ranking-bar rounded-full transition-all duration-700" style="width: ${Math.max(item.percentOfTotal, 2)}%"></div>
+              </div>
+            </button>
+            <div class="invisible pointer-events-none absolute left-0 ${tooltipPositionClass} z-30 w-[min(22rem,calc(100vw-3rem))] max-w-sm rounded-2xl border border-slate-700 bg-slate-900/95 p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover:visible group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 group-focus-within:visible group-focus-within:pointer-events-auto group-focus-within:scale-100 group-focus-within:opacity-100 scale-95">
+              <div class="mb-2 flex items-center justify-between gap-3">
+                <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">Composição da subcategoria</p>
+                <p class="text-[11px] font-bold text-white">${formatAbsoluteCurrency(item.amount)}</p>
+              </div>
+              <div class="mb-2 flex items-center justify-between gap-3">
+                <p class="truncate text-xs font-semibold text-slate-200">${escapeHtml(item.categoryEmoji)} ${escapeHtml(item.categoryName)} › ${escapeHtml(item.subcategoryName)}</p>
+                <p class="text-[10px] text-slate-400">${item.percentOfCategory}% da cat. • ${item.transactions.length} item(ns)</p>
+              </div>
+              <div class="max-h-52 space-y-2 overflow-y-auto pr-1">
+                ${tooltipMarkup}
+              </div>
             </div>
           </div>
         </div>
@@ -230,21 +232,21 @@ function renderCategoryBreakdown({ dashCategories, expenses, totalExpense, isSpl
     const wrapper = document.createElement('div');
     wrapper.className = 'dash-category-item mb-3';
     wrapper.innerHTML = `
-      <div class="group relative">
-        <div class="flex items-center justify-between gap-2 mb-1">
-          <div class="text-xs font-bold text-slate-300 flex items-center flex-wrap gap-y-0.5 min-w-0">
-            <span class="truncate">${escapeHtml(iconLabel)} ${escapeHtml(normalizedCategoryName)}</span>
-            ${budgetWarning}
-            ${expandTriggerMarkup}
-          </div>
-          <span class="text-xs font-bold text-white shrink-0">R$ ${amount.toFixed(2)} <span class="text-slate-500 font-normal">(${progressPercent}%)</span></span>
+      <div class="flex items-center justify-between gap-2 mb-1">
+        <div class="text-xs font-bold text-slate-300 flex items-center flex-wrap gap-y-0.5 min-w-0">
+          <span class="truncate">${escapeHtml(iconLabel)} ${escapeHtml(normalizedCategoryName)}</span>
+          ${budgetWarning}
+          ${expandTriggerMarkup}
         </div>
+        <span class="text-xs font-bold text-white shrink-0">R$ ${amount.toFixed(2)} <span class="text-slate-500 font-normal">(${progressPercent}%)</span></span>
+      </div>
+      <div class="group relative">
         <button type="button" tabindex="0" aria-label="${accessibilityLabel}" class="dashboard-bar-trigger relative z-10 block w-full cursor-help rounded-full border-0 bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
           <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
             <div class="h-full ${barColor} rounded-full transition-all duration-1000" style="width: ${progressPercent}%"></div>
           </div>
         </button>
-        <div class="invisible absolute left-0 ${tooltipPositionClass} z-30 w-[min(22rem,calc(100vw-3rem))] max-w-sm rounded-2xl border border-slate-700 bg-slate-900/95 p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover:visible group-hover:scale-100 group-hover:opacity-100 group-focus-within:visible group-focus-within:scale-100 group-focus-within:opacity-100 pointer-events-auto scale-95">
+        <div class="invisible pointer-events-none absolute left-0 ${tooltipPositionClass} z-30 w-[min(22rem,calc(100vw-3rem))] max-w-sm rounded-2xl border border-slate-700 bg-slate-900/95 p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover:visible group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 group-focus-within:visible group-focus-within:pointer-events-auto group-focus-within:scale-100 group-focus-within:opacity-100 scale-95">
           <div class="mb-2 flex items-center justify-between gap-3">
             <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">Composição da categoria</p>
             <p class="text-[11px] font-bold text-white">${formatAbsoluteCurrency(amount)}</p>
@@ -268,6 +270,9 @@ function renderCategoryBreakdown({ dashCategories, expenses, totalExpense, isSpl
   dashCategories.querySelectorAll('.dash-subcat-toggle').forEach((toggleBtn) => {
     toggleBtn.addEventListener('click', (event) => {
       event.stopPropagation();
+      if (document.activeElement && document.activeElement.classList?.contains('dashboard-bar-trigger')) {
+        document.activeElement.blur();
+      }
       const catName = toggleBtn.getAttribute('data-category-toggle');
       const itemContainer = toggleBtn.closest('.dash-category-item');
       const panel = itemContainer ? itemContainer.querySelector('.dash-subcat-panel') : null;

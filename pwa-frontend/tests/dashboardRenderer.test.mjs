@@ -1,10 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
+import { JSDOM } from "jsdom";
 import {
   normalizeCategory,
   buildCategoryBreakdownData,
   buildSubcategoryRankingData,
 } from "../src/utils/categoryUtils.js";
+import { renderDashboardSection } from "../src/modules/DashboardRenderer.js";
 
 describe("Dashboard Renderer Category Grouping", () => {
   it("should group expenses with different emojis under fixed category name", () => {
@@ -101,5 +103,63 @@ describe("Dashboard Renderer Category Grouping", () => {
     const { totalExpense, categories } = buildCategoryBreakdownData(expenses, true);
     assert.strictEqual(totalExpense, 100);
     assert.strictEqual(categories[0].subcategories[0].amount, 100);
+  });
+
+  it("should scope category composition tooltip group strictly to the graphic bar, outside the subcategory toggle button", async () => {
+    const dom = new JSDOM(`
+      <div id="dash-cat-view-toggle">
+        <button class="dash-cat-view-btn" data-cat-view="categories">Categorias</button>
+        <button class="dash-cat-view-btn" data-cat-view="subcategories">Subcategorias</button>
+      </div>
+      <div id="dash-categories"></div>
+      <div id="dash-credit-cards"></div>
+      <div id="dash-future-expenses"></div>
+      <div id="dash-forecast" class="text-white"></div>
+      <div id="dash-daily-expense" class="hidden"></div>
+      <div id="dash-insights"></div>
+      <div id="dash-networth" class="text-white"></div>
+      <div id="dash-networth-trend" class="text-accent-green"></div>
+      <select id="filter-month"><option value="7" selected>Julho</option></select>
+      <select id="filter-year"><option value="2026" selected>2026</option></select>
+    `);
+
+    const prevDocument = global.document;
+    global.document = dom.window.document;
+
+    try {
+      const dashCategories = dom.window.document.getElementById("dash-categories");
+      await renderDashboardSection({
+        transactions: [
+          { description: "Uber", amount: 50, type: "Expense", category: "🚗 Carro", subcategory: "Aplicativo", date: "2026-07-10" },
+        ],
+        budgetService: { getBudget: () => 0 },
+        transactionService: {
+          getTransactions: async () => [],
+          getNetWorth: async () => 1000,
+        },
+        renderSavingsGoals: () => {},
+        dashCategories,
+        dashCreditCards: dom.window.document.getElementById("dash-credit-cards"),
+        dashForecast: dom.window.document.getElementById("dash-forecast"),
+        dashInsights: dom.window.document.getElementById("dash-insights"),
+        dashNetworth: dom.window.document.getElementById("dash-networth"),
+        dashNetworthTrend: dom.window.document.getElementById("dash-networth-trend"),
+        filterMonthEl: dom.window.document.getElementById("filter-month"),
+        filterYearEl: dom.window.document.getElementById("filter-year"),
+        isSplitByTwoEnabled: false,
+        getElementById: (id) => dom.window.document.getElementById(id),
+      });
+
+      const subcatToggle = dashCategories.querySelector(".dash-subcat-toggle");
+      const barTrigger = dashCategories.querySelector(".dashboard-bar-trigger");
+      const barGroup = barTrigger.closest(".group");
+
+      assert.ok(subcatToggle, "subcategory toggle should be rendered");
+      assert.ok(barGroup, "bar trigger should be inside .group");
+      assert.strictEqual(subcatToggle.closest(".group"), null, "subcategory toggle must NOT be inside the tooltip .group");
+      assert.ok(barGroup.querySelector(".invisible"), "composition tooltip must be inside the bar .group");
+    } finally {
+      global.document = prevDocument;
+    }
   });
 });
