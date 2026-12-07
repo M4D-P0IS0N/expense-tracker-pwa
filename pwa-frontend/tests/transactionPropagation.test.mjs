@@ -130,3 +130,22 @@ test('buildPropagationPayload should propagate total_installments when provided'
     assert.equal(payload.description, 'Mercado Livre - Calça + moletom');
     assert.equal(payload.credit_card_name, 'Nubank');
 });
+
+test('buildPropagationPayload should propagate subcategory when present', () => {
+    const updatedTx = {
+        description: 'Plano Academia',
+        amount: 149.9,
+        type: 'Expense',
+        category: '🆙 Bem estar/Casa',
+        subcategory: 'Academia',
+        credit_card_name: 'Nubank',
+        is_split_by_2: false,
+        is_third_party: false
+    };
+
+    const payload = buildPropagationPayload(updatedTx);
+    assert.equal(payload.subcategory, 'Academia');
+
+    const clearedPayload = buildPropagationPayload({ ...updatedTx, subcategory: '' });
+    assert.equal(clearedPayload.subcategory, null);
+});

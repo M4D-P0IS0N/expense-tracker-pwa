@@ -1,4 +1,4 @@
-import { normalizeCategory } from '../utils/categoryUtils.js';
+import { normalizeCategory, normalizeSubcategory } from '../utils/categoryUtils.js';
 
 export function initTransactionForm({
   formElement,
@@ -6,6 +6,7 @@ export function initTransactionForm({
   parseBrazilianCurrency,
   showNotification,
   transactionService,
+  subcategoryService,
   gamificationService,
   updateAvatarUI,
   loadData,
@@ -26,7 +27,30 @@ export function initTransactionForm({
       const selectedEmoji = getElementById('tx-emoji-display').textContent;
       const customCategoryValue = getElementById('tx-custom-category').value;
       const rawCategoryName = selectedCategoryValue === 'New' ? customCategoryValue : selectedCategoryValue;
-      const finalCategoryLabel = normalizeCategory(rawCategoryName, selectedEmoji).full;
+      const normalizedCategory = normalizeCategory(rawCategoryName, selectedEmoji);
+      const finalCategoryLabel = normalizedCategory.full;
+
+      const subcategorySelectEl = getElementById('tx-subcategory');
+      const customSubcategoryEl = getElementById('tx-custom-subcategory');
+      const selectedSubcategoryValue = subcategorySelectEl ? subcategorySelectEl.value : '';
+      let finalSubcategory = null;
+
+      if (selectedSubcategoryValue === '__new__') {
+        const typedSubcategory = normalizeSubcategory(customSubcategoryEl ? customSubcategoryEl.value : '');
+        if (typedSubcategory) {
+          if (subcategoryService) {
+            const added = await subcategoryService.addSubcategory(normalizedCategory.name, typedSubcategory);
+            finalSubcategory = added.name || typedSubcategory;
+          } else {
+            finalSubcategory = typedSubcategory;
+          }
+        }
+      } else {
+        finalSubcategory = normalizeSubcategory(selectedSubcategoryValue);
+        if (finalSubcategory && subcategoryService) {
+          await subcategoryService.addSubcategory(normalizedCategory.name, finalSubcategory);
+        }
+      }
 
       const transactionDescription = getElementById('tx-description').value;
       const parsedAmount = parseBrazilianCurrency(getElementById('tx-amount').value);
@@ -47,6 +71,7 @@ export function initTransactionForm({
         amount: parsedAmount,
         type: transactionType,
         category: finalCategoryLabel,
+        subcategory: finalSubcategory,
         date: getElementById('tx-date').value,
         credit_card_name: getElementById('tx-card').value || null,
         total_installments: parsedTotalInstallments,

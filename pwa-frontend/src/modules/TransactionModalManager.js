@@ -14,6 +14,7 @@ export function initTransactionModal({
   getElementById,
   getTransactions,
   clearEditTransactionId,
+  refreshSubcategoryOptions,
 }) {
   function closeModal() {
     clearEditTransactionId();
@@ -47,8 +48,13 @@ export function initTransactionModal({
     incomeRadio.dispatchEvent(new Event('change'));
 
     getElementById('tx-custom-category-container').classList.add('hidden');
+    const customCategoryInput = getElementById('tx-custom-category');
+    if (customCategoryInput) customCategoryInput.required = false;
     const initialCategory = getElementById('tx-category').value;
     getElementById('tx-emoji-display').textContent = normalizeCategory(initialCategory).emoji;
+    if (typeof refreshSubcategoryOptions === 'function') {
+      refreshSubcategoryOptions('');
+    }
 
     if (advancedFields) {
       advancedFields.classList.add('hidden');
@@ -72,21 +78,6 @@ export function initTransactionModal({
     if (event.target === modalContentElement.parentElement) {
       closeModal();
     }
-  });
-
-  getElementById('tx-category').addEventListener('change', (event) => {
-    const customCategoryContainer = getElementById('tx-custom-category-container');
-    const selectedValue = event.target.value;
-
-    if (selectedValue === 'New') {
-      customCategoryContainer.classList.remove('hidden');
-      getElementById('tx-emoji-display').textContent = '🏷️';
-      return;
-    }
-
-    customCategoryContainer.classList.add('hidden');
-    const normalized = normalizeCategory(selectedValue);
-    getElementById('tx-emoji-display').textContent = normalized.emoji;
   });
 
   typeRadios.forEach((radioElement) => {

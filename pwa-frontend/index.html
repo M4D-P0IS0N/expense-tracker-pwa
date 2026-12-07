@@ -508,15 +508,28 @@
           </div>
           <!-- Category Breakdown -->
           <div class="glass-card rounded-2xl p-4 border border-slate-700 relative overflow-visible z-10">
-            <div class="flex items-center justify-between mb-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h4 class="text-sm font-bold text-slate-300 flex items-center gap-2">
                 <span class="material-symbols-outlined text-primary" style="font-size: 18px;">pie_chart</span>
                 Despesas por Categoria
               </h4>
-              <button id="config-budgets-btn" class="text-slate-400 hover:text-white transition"
-                title="Configurar Orçamentos">
-                <span class="material-symbols-outlined" style="font-size: 18px;">tune</span>
-              </button>
+              <div class="flex items-center gap-2">
+                <div id="dash-cat-view-toggle" role="tablist" aria-label="Modo de visualização de categorias"
+                  class="inline-flex items-center rounded-lg bg-slate-800/90 border border-slate-700 p-0.5 text-[11px]">
+                  <button type="button" role="tab" aria-selected="true" data-cat-view="categories"
+                    class="dash-cat-view-btn is-active px-2 py-0.5 rounded-md font-semibold text-white bg-primary/30 transition">
+                    Categorias
+                  </button>
+                  <button type="button" role="tab" aria-selected="false" data-cat-view="subcategories"
+                    class="dash-cat-view-btn px-2 py-0.5 rounded-md font-semibold text-slate-400 hover:text-white transition">
+                    Subcategorias
+                  </button>
+                </div>
+                <button id="config-budgets-btn" class="text-slate-400 hover:text-white transition"
+                  title="Configurar Orçamentos">
+                  <span class="material-symbols-outlined" style="font-size: 18px;">tune</span>
+                </button>
+              </div>
             </div>
             <div id="dash-categories" class="flex flex-col gap-3">
               <div class="text-center text-slate-500 text-xs py-4">Carregando categorias...</div>
@@ -674,6 +687,42 @@
                 placeholder="Digite o nome da nova categoria">
             </div>
 
+          </div>
+
+          <!-- Subcategory Selector & Quick Creation -->
+          <div id="tx-subcategory-section" class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label for="tx-subcategory" class="block text-sm font-medium text-slate-300">
+                Subcategoria <span class="text-xs text-slate-500 font-normal">(opcional)</span>
+              </label>
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="tx-delete-subcategory-btn"
+                  title="Remover subcategoria selecionada da lista desta categoria"
+                  class="hidden text-[11px] font-semibold text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 px-2 py-0.5 rounded-lg transition">
+                  Remover
+                </button>
+                <button type="button" id="tx-quick-new-subcategory-btn"
+                  class="text-[11px] font-semibold text-primary hover:text-white bg-primary/10 hover:bg-primary/20 border border-primary/25 px-2.5 py-0.5 rounded-lg transition">
+                  + Nova
+                </button>
+              </div>
+            </div>
+            <select id="tx-subcategory"
+              class="w-full p-3 bg-slate-800 border border-slate-700 rounded-xl text-white focus:ring-2 focus:ring-primary outline-none">
+              <option value="">Sem subcategoria</option>
+              <option value="__new__">+ Nova subcategoria...</option>
+            </select>
+
+            <!-- Custom Subcategory Input (Hidden by default) -->
+            <div id="tx-custom-subcategory-container" class="hidden flex gap-2">
+              <input type="text" id="tx-custom-subcategory" maxlength="60"
+                class="flex-1 p-3 bg-slate-800 border border-slate-700 rounded-xl text-white focus:ring-2 focus:ring-primary outline-none text-sm"
+                placeholder="Ex: Delivery, Combustível, Aluguel...">
+              <button type="button" id="tx-add-subcategory-btn"
+                class="px-3.5 py-2 bg-primary/20 hover:bg-primary/30 text-primary border border-primary/40 rounded-xl text-xs font-bold whitespace-nowrap transition">
+                Adicionar
+              </button>
+            </div>
           </div>
 
           <div>
@@ -1170,7 +1219,8 @@
                     class="text-red-400">Despesa</strong> (dinheiro saindo).</li>
                 <li>Digite o <strong class="text-white">Valor (R$)</strong>.</li>
                 <li>Escreva uma <strong class="text-white">Descrição</strong> (ex: "Salário", "Aluguel").</li>
-                <li>Escolha a <strong class="text-white">Categoria</strong> (Alimentação, Transporte, etc.).</li>
+                <li>Escolha a <strong class="text-white">Categoria</strong> (Comida, Carro, etc.).</li>
+                <li><em class="text-slate-400">Opcional:</em> Escolha uma <strong class="text-white">Subcategoria</strong> vinculada à categoria selecionada ou toque em <strong class="text-primary">+ Nova</strong> (ou <strong class="text-white">"+ Nova subcategoria..."</strong>) para criar uma nova na hora. As subcategorias criadas ficam salvas na sua conta e sincronizadas entre dispositivos.</li>
                 <li>Selecione a <strong class="text-white">Data</strong>.</li>
                 <li><em class="text-slate-400">Opcional:</em> Marque um <strong class="text-white">Cartão de
                     Crédito</strong> se a despesa foi no cartão.</li>
@@ -1204,8 +1254,8 @@
                 <li>A lista mostra suas transações do <strong class="text-white">mês/ano selecionados</strong>.</li>
                 <li>Use os seletores <strong class="text-white">Mês</strong> e <strong class="text-white">Ano</strong>
                   no topo para navegar entre períodos.</li>
-                <li>Use a <strong class="text-white">Barra de Busca</strong> (🔍) para procurar por descrição ou
-                  categoria <strong class="text-white">em todo o histórico</strong>.</li>
+                <li>Use a <strong class="text-white">Barra de Busca</strong> (🔍) para procurar por descrição,
+                  categoria ou <strong class="text-white">subcategoria</strong> <strong class="text-white">em todo o histórico</strong>.</li>
                 <li>Use o <strong class="text-white">filtro de Cartões</strong> (💳) para ver apenas despesas de um
                   cartão
                   específico.</li>
@@ -1286,8 +1336,8 @@
                 <li><strong class="text-white">Previsão (Mês):</strong> Projetará o valor total das suas despesas no
                   último dia do mês, calculando sua média de <strong>gasto diário</strong> atual.</li>
                 <li><strong class="text-white">Receitas / Despesas do Mês:</strong> Totais do período selecionado.</li>
-                <li><strong class="text-white">Gastos por Categoria:</strong> Visualize quanto gastou em cada categoria,
-                  com barra de progresso e porcentagem.</li>
+                <li><strong class="text-white">Gastos por Categoria e Subcategoria:</strong> Visualize quanto gastou em cada categoria,
+                  com barra de progresso e porcentagem. Categorias com subcategorias mostram um botão expansível (<strong class="text-white">N sub ▾</strong>) para abrir o detalhamento inline, e o seletor <strong class="text-white">Categorias / Subcategorias</strong> no topo do card permite alternar para o ranking geral de subcategorias.</li>
                 <li><strong class="text-white">Gastos por Cartão:</strong> Se você usa cartão de crédito, veja o total
                   por cartão.</li>
               </ul>

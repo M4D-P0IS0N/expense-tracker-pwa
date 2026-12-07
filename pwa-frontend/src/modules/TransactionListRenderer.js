@@ -1,5 +1,14 @@
 import { getEffectiveTransactionAmount, shouldApplySplitByTwo, shouldIgnoreThirdParty } from '../utils/splitTransactionAmount.js';
-import { normalizeCategory } from '../utils/categoryUtils.js';
+import { formatCategoryWithSubcategory, normalizeCategory } from '../utils/categoryUtils.js';
+
+function escapeHtml(unsafeText) {
+  return String(unsafeText)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
 
 function formatBrazilianCurrency(value) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
@@ -30,15 +39,18 @@ function createTransactionCard({
     ? 'bg-accent-green/10 border-accent-green/20 text-accent-green'
     : 'bg-red-500/10 border-red-500/20 text-red-400';
 
-  const normCat = normalizeCategory(transaction.category);
-  const subCategoryLabel = normCat.name;
-  const iconHtml = `<span style="font-size: 24px;">${normCat.emoji}</span>`;
+  const formattedCat = formatCategoryWithSubcategory(transaction.category, transaction.subcategory);
+  const categoryNameLabel = formattedCat.name;
+  const categoryMetaHtml = formattedCat.subcategory
+    ? `${escapeHtml(formattedCat.name)} <span class="text-slate-500">›</span> <span class="tx-subcategory-label text-slate-300 font-medium">${escapeHtml(formattedCat.subcategory)}</span>`
+    : escapeHtml(formattedCat.name);
+  const iconHtml = `<span style="font-size: 24px;">${formattedCat.emoji}</span>`;
 
   let tagsHtml = '';
 
   if (!isIncomeTransaction) {
-    const configuredBudget = budgetService.getBudget(subCategoryLabel);
-    if (configuredBudget > 0 && (categoryTotalsByMonth[subCategoryLabel] || 0) >= configuredBudget) {
+    const configuredBudget = budgetService.getBudget(categoryNameLabel);
+    if (configuredBudget > 0 && (categoryTotalsByMonth[categoryNameLabel] || 0) >= configuredBudget) {
       tagsHtml += '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/20 mr-1 shadow-glow-red">Orçamento Estourado</span>';
     }
   }
@@ -87,7 +99,7 @@ function createTransactionCard({
         <span class="${amountColorClass} font-bold whitespace-nowrap ${isThirdPartyIgnored ? 'line-through text-slate-500' : ''}">${transactionSignal}${formatBrazilianCurrency(Math.abs(effectiveTransactionAmount))}</span>
       </div>
       <div class="flex justify-between items-center gap-2 mt-1">
-        <p class="text-xs text-slate-400 shrink-0 ${isThirdPartyIgnored ? 'line-through text-slate-600' : ''}">${subCategoryLabel} • ${transactionDateLabel}</p>
+        <p class="text-xs text-slate-400 truncate ${isThirdPartyIgnored ? 'line-through text-slate-600' : ''}">${categoryMetaHtml} • ${transactionDateLabel}</p>
         <div class="flex items-center justify-end flex-wrap gap-1">${tagsHtml}</div>
       </div>
     </div>

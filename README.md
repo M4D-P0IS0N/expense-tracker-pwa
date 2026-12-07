@@ -16,8 +16,8 @@ Track expenses, set budgets, grow your avatar — all from your phone's home scr
 
 | Feature | Description |
 |---|---|
-| 💰 **Transaction Management** | Log income and expenses with categories, credit card tags, and installment tracking |
-| 📊 **Dashboard Analytics** | Real-time monthly overview with category breakdowns and credit card summaries |
+| 💰 **Transaction Management** | Log income and expenses with categories, custom subcategories, credit card tags, and installment tracking |
+| 📊 **Dashboard Analytics** | Real-time monthly overview with expandable category/subcategory breakdowns, subcategory ranking, and credit card summaries |
 | 🎯 **Budget Tracking** | Set per-category spending limits and monitor progress with visual indicators |
 | 🏦 **Savings Goals** | Create savings "boxes" with targets, deposits, and withdrawals |
 | 🎮 **RPG Gamification** | Choose your avatar's gender and evolve (Peasant → Commoner → Noble → Ruler) by earning XP for financial actions |
@@ -66,6 +66,8 @@ cp .env.example .env
 # 3. supabase_migration_net_worth.sql
 # 4. supabase_migration_security_rls.sql
 # 5. supabase_migration_user_profiles_bootstrap.sql
+# 6. supabase_migration_month_preferences_and_notebook.sql
+# 7. supabase_migration_subcategories.sql
 
 # Start the dev server
 npm run dev
@@ -95,6 +97,7 @@ pwa-frontend/
 │   ├── services/
 │   │   ├── AuthService.js          # Supabase authentication
 │   │   ├── TransactionService.js   # CRUD with user-scoped queries
+│   │   ├── SubcategoryService.js   # Per-category subcategories synced with Supabase + local cache
 │   │   ├── GamificationService.js  # XP, leveling, achievements
 │   │   ├── SavingsService.js       # Savings goals (localStorage)
 │   │   ├── BudgetService.js        # Budget limits (localStorage)

@@ -8,6 +8,7 @@ import { GamificationService } from './services/GamificationService.js';
 import { SavingsService } from './services/SavingsService.js';
 import { AuthService } from './services/AuthService.js';
 import { MonthPreferencesService } from './services/MonthPreferencesService.js';
+import { SubcategoryService } from './services/SubcategoryService.js';
 import { initContextMenuManager } from './modules/ContextMenuManager.js';
 import { initNeuralBorder } from './modules/NeuralBorderAnimation.js';
 import { initPullToRefresh } from './modules/PullToRefresh.js';
@@ -204,6 +205,12 @@ const emojiList = document.getElementById('emoji-list');
 const categorySelect = document.getElementById('tx-category');
 const customCategoryContainer = document.getElementById('tx-custom-category-container');
 const customCategoryInput = document.getElementById('tx-custom-category');
+const subcategorySelect = document.getElementById('tx-subcategory');
+const customSubcategoryContainer = document.getElementById('tx-custom-subcategory-container');
+const customSubcategoryInput = document.getElementById('tx-custom-subcategory');
+const addSubcategoryBtn = document.getElementById('tx-add-subcategory-btn');
+const quickNewSubcategoryBtn = document.getElementById('tx-quick-new-subcategory-btn');
+const deleteSubcategoryBtn = document.getElementById('tx-delete-subcategory-btn');
 const savingsEmojiPicker = document.getElementById('savings-emoji-picker');
 const savingsEmojiList = document.getElementById('savings-emoji-list');
 
@@ -265,10 +272,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   NotebookService.syncAllNotes().catch((err) => {
     console.warn('Erro ao sincronizar notas no carregamento:', err);
   });
+  SubcategoryService.syncAllSubcategories()
+    .then(() => {
+      if (typeof refreshSubcategoryOptions === 'function') {
+        refreshSubcategoryOptions(subcategorySelect ? subcategorySelect.value : '');
+      }
+    })
+    .catch((err) => {
+      console.warn('Erro ao sincronizar subcategorias no carregamento:', err);
+    });
 });
 
 const { initTemporalNav, initFilters } = initNavigationFilters({
   transactionService: TransactionService,
+  subcategoryService: SubcategoryService,
   gamificationService: GamificationService,
   monthPreferencesService: MonthPreferencesService,
   showNotification,
@@ -305,6 +322,7 @@ const { initTemporalNav, initFilters } = initNavigationFilters({
 });
 
 let editTransactionId = null;
+let refreshSubcategoryOptions = () => {};
 
 // --- UI Logic: Modal & Interactions ---
 const { closeModal, openAddModal } = initTransactionModal({
@@ -323,6 +341,7 @@ const { closeModal, openAddModal } = initTransactionModal({
   clearEditTransactionId: () => {
     editTransactionId = null;
   },
+  refreshSubcategoryOptions: (selectedSubcategory) => refreshSubcategoryOptions(selectedSubcategory),
 });
 
 initKeyboardShortcuts({
@@ -380,6 +399,7 @@ initExportManager({
   importFileInput,
   getTransactions: () => transactions,
   TransactionService,
+  SubcategoryService,
   gamificationService: GamificationService,
   updateAvatarUI: () => updateAvatarUI && updateAvatarUI(),
   supabase,
@@ -423,6 +443,8 @@ async function loadData() {
         console.warn('Falha ao sincronizar categorias normalizadas no banco de dados:', err);
       });
     }
+
+    SubcategoryService.registerFromTransactions(transactions);
 
     updateUI();
     // Check if we are in Dashboard mode
@@ -491,6 +513,7 @@ initTransactionForm({
   parseBrazilianCurrency,
   showNotification,
   transactionService: TransactionService,
+  subcategoryService: SubcategoryService,
   gamificationService: GamificationService,
   updateAvatarUI: () => updateAvatarUI && updateAvatarUI(),
   loadData,
@@ -512,6 +535,7 @@ const contextMenuManager = initContextMenuManager({
       modalContent.classList.remove('translate-y-full');
     }, 10);
   },
+  refreshSubcategoryOptions: (selectedSubcategory) => refreshSubcategoryOptions(selectedSubcategory),
   elements: {
     contextMenuModal,
     contextOverlay,
@@ -542,7 +566,9 @@ const contextMenuManager = initContextMenuManager({
   },
 });
 
-initEmojiCategoryManager({
+const emojiCategoryManager = initEmojiCategoryManager({
+  subcategoryService: SubcategoryService,
+  showNotification,
   elements: {
     emojiBtn,
     emojiDisplay,
@@ -551,11 +577,18 @@ initEmojiCategoryManager({
     categorySelect,
     customCategoryContainer,
     customCategoryInput,
+    subcategorySelect,
+    customSubcategoryContainer,
+    customSubcategoryInput,
+    addSubcategoryBtn,
+    quickNewSubcategoryBtn,
+    deleteSubcategoryBtn,
     savingsIconInput: savingsIcon,
     savingsEmojiPicker,
     savingsEmojiList,
   },
 });
+refreshSubcategoryOptions = emojiCategoryManager.refreshSubcategoryOptions;
 
 const profileOnboardingManager = initProfileOnboardingManager({
   gamificationService: GamificationService,

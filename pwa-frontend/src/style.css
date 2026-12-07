@@ -734,3 +734,119 @@ button:focus-visible {
   color: #111111 !important;
   border: 1px solid #111111 !important;
 }
+
+/* ==========================================================================
+   SUBCATEGORIES UI - SCHEMATIC THEME (LIGHT PAPER / BLUEPRINT MONO)
+   ========================================================================== */
+
+/* Full-width selects inside transaction modal */
+[data-theme="schematic"] #add-modal select {
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 0.75rem 2rem 0.75rem 0.75rem !important;
+  font-size: 0.875rem !important;
+}
+
+/* Subcategory inline creation & removal buttons in modal */
+[data-theme="schematic"] #tx-quick-new-subcategory-btn,
+[data-theme="schematic"] #tx-add-subcategory-btn {
+  background-color: #ffffff !important;
+  color: #111111 !important;
+  border: 1px solid #111111 !important;
+}
+
+[data-theme="schematic"] #tx-quick-new-subcategory-btn:hover,
+[data-theme="schematic"] #tx-add-subcategory-btn:hover {
+  background-color: #111111 !important;
+  color: #f5f6f8 !important;
+}
+
+[data-theme="schematic"] #tx-delete-subcategory-btn {
+  background-color: #ffffff !important;
+  color: #fa6538 !important;
+  border: 1px solid #fa6538 !important;
+}
+
+[data-theme="schematic"] #tx-delete-subcategory-btn:hover {
+  background-color: #fa6538 !important;
+  color: #ffffff !important;
+}
+
+/* Transaction list inline subcategory label */
+[data-theme="schematic"] .tx-subcategory-label {
+  color: #111111 !important;
+  font-weight: 700 !important;
+}
+
+/* Dashboard Category/Subcategory Segmented View Toggle */
+[data-theme="schematic"] #dash-cat-view-toggle {
+  background-color: #ffffff !important;
+  border: 1px solid #111111 !important;
+  border-radius: 4px !important;
+}
+
+[data-theme="schematic"] #dash-cat-view-toggle .dash-cat-view-btn {
+  background-color: transparent !important;
+  color: #111111 !important;
+  border-radius: 2px !important;
+}
+
+[data-theme="schematic"] #dash-cat-view-toggle .dash-cat-view-btn.is-active {
+  background-color: #111111 !important;
+  color: #f5f6f8 !important;
+}
+
+[data-theme="schematic"] #dash-cat-view-toggle .dash-cat-view-btn:hover:not(.is-active) {
+  background-color: #e8eaee !important;
+  color: #111111 !important;
+}
+
+/* Accordion expand trigger badge */
+[data-theme="schematic"] .dash-subcat-toggle {
+  background-color: #ffffff !important;
+  color: #111111 !important;
+  border: 1px solid #111111 !important;
+  border-radius: 2px !important;
+}
+
+[data-theme="schematic"] .dash-subcat-toggle:hover {
+  background-color: #111111 !important;
+  color: #f5f6f8 !important;
+}
+
+[data-theme="schematic"] .dash-subcat-toggle:hover * {
+  color: #f5f6f8 !important;
+}
+
+/* Accordion panel & sub-bars */
+[data-theme="schematic"] .dash-subcat-panel {
+  border-left: 2px dashed #111111 !important;
+}
+
+[data-theme="schematic"] .dash-subcat-track {
+  background-color: #ffffff !important;
+  border: 1px solid #111111 !important;
+  border-radius: 0px !important;
+}
+
+[data-theme="schematic"] .dash-subcat-bar,
+[data-theme="schematic"] .subcategory-ranking-bar {
+  background-image: repeating-linear-gradient(-45deg, rgba(17, 17, 17, 0.55) 0 1.5px, #ffffff 1.5px 5px) !important;
+  background-color: #ffffff !important;
+  border-right: 1px solid #111111 !important;
+  border-radius: 0px !important;
+}
+
+[data-theme="schematic"] .dash-subcat-bar.bg-slate-500\/70 {
+  background-image: repeating-linear-gradient(-45deg, rgba(17, 17, 17, 0.25) 0 1.5px, #ffffff 1.5px 5px) !important;
+}
+
+[data-theme="schematic"] .dash-unassigned-note {
+  border-top: 1px dashed #111111 !important;
+  color: #555555 !important;
+}
+
+[data-theme="schematic"] .tooltip-subcategory-tag {
+  color: #111111 !important;
+  font-weight: 700 !important;
+}

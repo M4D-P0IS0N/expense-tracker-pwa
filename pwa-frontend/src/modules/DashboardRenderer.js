@@ -1,5 +1,13 @@
 import { getEffectiveTransactionAmount } from '../utils/splitTransactionAmount.js';
-import { normalizeCategory } from '../utils/categoryUtils.js';
+import {
+  buildCategoryBreakdownData,
+  buildSubcategoryRankingData,
+  normalizeCategory,
+  normalizeSubcategory,
+} from '../utils/categoryUtils.js';
+
+let currentCategoryViewMode = 'categories';
+const expandedCategories = new Set();
 
 function formatAbsoluteCurrency(value) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Math.abs(value));
@@ -30,12 +38,16 @@ function buildCategoryTooltipMarkup(categoryTransactions, isSplitByTwoEnabled) {
       const installmentLabel = transaction.total_installments > 1
         ? ` <span class="text-[9px] font-bold text-amber-300">#${transaction.installment_number}/${transaction.total_installments}</span>`
         : '';
+      const subcategoryName = normalizeSubcategory(transaction.subcategory);
+      const subcategoryBadge = subcategoryName
+        ? ` <span class="text-slate-500">•</span> <span class="tooltip-subcategory-tag text-primary font-medium">${escapeHtml(subcategoryName)}</span>`
+        : '';
 
       return `
         <div class="flex items-start justify-between gap-3 border-b border-slate-700/70 pb-2 last:border-b-0 last:pb-0">
           <div class="min-w-0">
             <p class="truncate text-[11px] font-semibold text-white">${escapeHtml(descriptionLabel)}${installmentLabel}</p>
-            <p class="text-[10px] text-slate-400">${formatTooltipDate(transaction.date)}</p>
+            <p class="text-[10px] text-slate-400">${formatTooltipDate(transaction.date)}${subcategoryBadge}</p>
           </div>
           <p class="shrink-0 text-[11px] font-bold text-accent-red">${formatAbsoluteCurrency(getEffectiveTransactionAmount(transaction, isSplitByTwoEnabled))}</p>
         </div>
@@ -44,35 +56,114 @@ function buildCategoryTooltipMarkup(categoryTransactions, isSplitByTwoEnabled) {
     .join('');
 }
 
-function renderCategoryBreakdown({ dashCategories, expenses, totalExpense, isSplitByTwoEnabled, budgetService }) {
-  const categoryTotals = {};
-  const categoryMeta = {};
+function renderSubcategoryRankingView({ dashCategories, expenses, isSplitByTwoEnabled }) {
+  const { totalExpense, items, unassignedAmount, unassignedCount } = buildSubcategoryRankingData(
+    expenses,
+    isSplitByTwoEnabled
+  );
 
-  expenses.forEach((transaction) => {
-    const norm = normalizeCategory(transaction.category);
-    const key = norm.name;
-    categoryTotals[key] = (categoryTotals[key] || 0) + getEffectiveTransactionAmount(transaction, isSplitByTwoEnabled);
-    if (!categoryMeta[key]) {
-      categoryMeta[key] = norm;
-    }
-  });
-
-  const sortedCategories = Object.entries(categoryTotals).sort((categoryA, categoryB) => categoryB[1] - categoryA[1]);
   dashCategories.innerHTML = '';
 
-  if (sortedCategories.length === 0) {
+  if (totalExpense <= 0) {
     dashCategories.innerHTML = '<div class="text-center text-slate-500 text-xs py-4">Nenhuma despesa no período.</div>';
     return;
   }
 
-  sortedCategories.forEach(([keyName, amount], categoryIndex) => {
-    const categoryTransactions = expenses
-      .filter((transaction) => normalizeCategory(transaction.category).name === keyName)
-      .sort((transactionA, transactionB) => getEffectiveTransactionAmount(transactionB, isSplitByTwoEnabled) - getEffectiveTransactionAmount(transactionA, isSplitByTwoEnabled));
-    const progressPercent = totalExpense > 0 ? Math.round((amount / totalExpense) * 100) : 0;
-    const normMeta = categoryMeta[keyName] || normalizeCategory(keyName);
-    const iconLabel = normMeta.emoji;
-    const normalizedCategoryName = normMeta.name;
+  if (items.length === 0) {
+    dashCategories.innerHTML = `
+      <div class="text-center text-slate-400 text-xs py-4 px-2 space-y-1">
+        <p class="font-semibold text-slate-300">Nenhuma subcategoria registrada neste mês.</p>
+        <p class="text-[11px] text-slate-500">Adicione subcategorias ao cadastrar ou editar uma transação para ver o ranking detalhado aqui.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const fragmentHtml = items
+    .map((item, itemIndex) => {
+      const tooltipMarkup = buildCategoryTooltipMarkup(item.transactions, isSplitByTwoEnabled);
+      const accessibilityLabel = escapeHtml(
+        `Ver detalhes da subcategoria ${item.subcategoryName} em ${item.categoryName}`
+      );
+      const shouldRenderTooltipAbove = itemIndex >= Math.max(items.length - 2, 1);
+      const tooltipPositionClass = shouldRenderTooltipAbove
+        ? 'bottom-full mb-2 origin-bottom'
+        : 'top-full mt-2 origin-top';
+
+      return `
+        <div class="group relative mb-3">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="text-xs font-bold text-slate-300 flex items-center gap-1 min-w-0 truncate">
+              <span>${item.categoryEmoji}</span>
+              <span class="text-slate-400 font-medium truncate">${escapeHtml(item.categoryName)}</span>
+              <span class="text-slate-500">›</span>
+              <span class="text-white truncate">${escapeHtml(item.subcategoryName)}</span>
+            </span>
+            <span class="text-xs font-bold text-white shrink-0">
+              R$ ${item.amount.toFixed(2)}
+              <span class="text-slate-500 font-normal">(${item.percentOfTotal}%)</span>
+            </span>
+          </div>
+          <button type="button" tabindex="0" aria-label="${accessibilityLabel}" class="relative z-10 block w-full cursor-help rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
+            <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
+              <div class="h-full bg-indigo-400 subcategory-ranking-bar rounded-full transition-all duration-700" style="width: ${Math.max(item.percentOfTotal, 2)}%"></div>
+            </div>
+          </button>
+          <div class="invisible absolute left-0 ${tooltipPositionClass} z-30 w-[min(22rem,calc(100vw-3rem))] max-w-sm rounded-2xl border border-slate-700 bg-slate-900/95 p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover:visible group-hover:scale-100 group-hover:opacity-100 group-focus-within:visible group-focus-within:scale-100 group-focus-within:opacity-100 pointer-events-auto scale-95">
+            <div class="mb-2 flex items-center justify-between gap-3">
+              <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">Composição da subcategoria</p>
+              <p class="text-[11px] font-bold text-white">${formatAbsoluteCurrency(item.amount)}</p>
+            </div>
+            <div class="mb-2 flex items-center justify-between gap-3">
+              <p class="truncate text-xs font-semibold text-slate-200">${item.categoryEmoji} ${escapeHtml(item.categoryName)} › ${escapeHtml(item.subcategoryName)}</p>
+              <p class="text-[10px] text-slate-400">${item.percentOfCategory}% da cat. • ${item.transactions.length} item(ns)</p>
+            </div>
+            <div class="max-h-52 space-y-2 overflow-y-auto pr-1">
+              ${tooltipMarkup}
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const unassignedPercent = totalExpense > 0 ? Math.round((unassignedAmount / totalExpense) * 100) : 0;
+  const unassignedFooterHtml = unassignedCount > 0
+    ? `
+      <div class="dash-unassigned-note mt-1 pt-2 border-t border-slate-700/60 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+        <span>Sem subcategoria (${unassignedCount} ${unassignedCount === 1 ? 'item' : 'itens'})</span>
+        <span class="font-semibold text-slate-300">${formatAbsoluteCurrency(unassignedAmount)} (${unassignedPercent}%)</span>
+      </div>
+    `
+    : '';
+
+  dashCategories.innerHTML = fragmentHtml + unassignedFooterHtml;
+}
+
+function renderCategoryBreakdown({ dashCategories, expenses, totalExpense, isSplitByTwoEnabled, budgetService }) {
+  if (currentCategoryViewMode === 'subcategories') {
+    renderSubcategoryRankingView({ dashCategories, expenses, isSplitByTwoEnabled });
+    return;
+  }
+
+  const { categories } = buildCategoryBreakdownData(expenses, isSplitByTwoEnabled);
+  dashCategories.innerHTML = '';
+
+  if (categories.length === 0) {
+    dashCategories.innerHTML = '<div class="text-center text-slate-500 text-xs py-4">Nenhuma despesa no período.</div>';
+    return;
+  }
+
+  categories.forEach((category, categoryIndex) => {
+    const {
+      name: normalizedCategoryName,
+      emoji: iconLabel,
+      amount,
+      percentOfTotal: progressPercent,
+      transactions: categoryTransactions,
+      hasSubcategories,
+      subcategories,
+    } = category;
 
     const configuredBudget = budgetService.getBudget(normalizedCategoryName);
     let budgetWarning = '';
@@ -91,16 +182,68 @@ function renderCategoryBreakdown({ dashCategories, expenses, totalExpense, isSpl
 
     const categoryTooltipMarkup = buildCategoryTooltipMarkup(categoryTransactions, isSplitByTwoEnabled);
     const accessibilityLabel = escapeHtml(`Ver detalhes da categoria ${normalizedCategoryName}`);
-    const shouldRenderTooltipAbove = categoryIndex >= Math.max(sortedCategories.length - 2, 1);
+    const shouldRenderTooltipAbove = categoryIndex >= Math.max(categories.length - 2, 1);
     const tooltipPositionClass = shouldRenderTooltipAbove
       ? 'bottom-full mb-2 origin-bottom'
       : 'top-full mt-2 origin-top';
 
-    dashCategories.innerHTML += `
-      <div class="group relative mb-3">
-        <div class="flex items-center justify-between mb-1">
-          <span class="text-xs font-bold text-slate-300 flex items-center">${iconLabel} ${normalizedCategoryName} ${budgetWarning}</span>
-          <span class="text-xs font-bold text-white">R$ ${amount.toFixed(2)} <span class="text-slate-500 font-normal">(${progressPercent}%)</span></span>
+    const namedSubCount = subcategories.filter((s) => !s.isUncategorized).length;
+    const isExpanded = hasSubcategories && expandedCategories.has(normalizedCategoryName);
+
+    const expandTriggerMarkup = hasSubcategories
+      ? `
+        <button type="button"
+          class="dash-subcat-toggle inline-flex items-center gap-0.5 ml-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/80 transition"
+          data-category-toggle="${escapeHtml(normalizedCategoryName)}"
+          aria-expanded="${isExpanded ? 'true' : 'false'}"
+          title="Ver subcategorias de ${escapeHtml(normalizedCategoryName)}">
+          <span>${namedSubCount} sub</span>
+          <span class="dash-subcat-chevron material-symbols-outlined text-[13px] transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}">expand_more</span>
+        </button>
+      `
+      : '';
+
+    const subcategoriesPanelMarkup = hasSubcategories
+      ? `
+        <div class="dash-subcat-panel ${isExpanded ? '' : 'hidden'} mt-2 ml-2 pl-3 border-l-2 border-primary/40 space-y-2" data-category-panel="${escapeHtml(normalizedCategoryName)}">
+          ${subcategories
+            .map((sub) => {
+              const subBarColor = sub.isUncategorized ? 'bg-slate-500/70' : 'bg-indigo-400';
+              const subTextClass = sub.isUncategorized ? 'text-slate-400 italic' : 'text-slate-200 font-medium';
+              return `
+                <div class="dash-subcat-row">
+                  <div class="flex items-center justify-between gap-2 text-[11px] mb-0.5">
+                    <span class="${subTextClass} truncate">
+                      ${escapeHtml(sub.name)}
+                      <span class="text-[10px] text-slate-500 not-italic font-normal ml-1">(${sub.transactions.length}x)</span>
+                    </span>
+                    <span class="text-slate-200 font-semibold shrink-0">
+                      R$ ${sub.amount.toFixed(2)}
+                      <span class="text-slate-500 font-normal">(${sub.percentOfCategory}%)</span>
+                    </span>
+                  </div>
+                  <div class="dash-subcat-track h-1.5 w-full bg-slate-800/80 rounded-full overflow-hidden">
+                    <div class="dash-subcat-bar h-full ${subBarColor} rounded-full transition-all duration-500" style="width: ${Math.max(sub.percentOfCategory, 2)}%"></div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+      : '';
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'dash-category-item mb-3';
+    wrapper.innerHTML = `
+      <div class="group relative">
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <div class="text-xs font-bold text-slate-300 flex items-center flex-wrap gap-y-0.5 min-w-0">
+            <span class="truncate">${iconLabel} ${escapeHtml(normalizedCategoryName)}</span>
+            ${budgetWarning}
+            ${expandTriggerMarkup}
+          </div>
+          <span class="text-xs font-bold text-white shrink-0">R$ ${amount.toFixed(2)} <span class="text-slate-500 font-normal">(${progressPercent}%)</span></span>
         </div>
         <button type="button" tabindex="0" aria-label="${accessibilityLabel}" class="relative z-10 block w-full cursor-help rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
           <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
@@ -113,7 +256,7 @@ function renderCategoryBreakdown({ dashCategories, expenses, totalExpense, isSpl
             <p class="text-[11px] font-bold text-white">${formatAbsoluteCurrency(amount)}</p>
           </div>
           <div class="mb-2 flex items-center justify-between gap-3">
-            <p class="truncate text-xs font-semibold text-slate-200">${iconLabel} ${normalizedCategoryName}</p>
+            <p class="truncate text-xs font-semibold text-slate-200">${iconLabel} ${escapeHtml(normalizedCategoryName)}</p>
             <p class="text-[10px] text-slate-400">${categoryTransactions.length} item(ns)</p>
           </div>
           <div class="max-h-52 space-y-2 overflow-y-auto pr-1">
@@ -121,8 +264,69 @@ function renderCategoryBreakdown({ dashCategories, expenses, totalExpense, isSpl
           </div>
         </div>
       </div>
+      ${subcategoriesPanelMarkup}
     `;
+
+    dashCategories.appendChild(wrapper);
   });
+
+  // Bind accordion toggle buttons
+  dashCategories.querySelectorAll('.dash-subcat-toggle').forEach((toggleBtn) => {
+    toggleBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const catName = toggleBtn.getAttribute('data-category-toggle');
+      const itemContainer = toggleBtn.closest('.dash-category-item');
+      const panel = itemContainer ? itemContainer.querySelector('.dash-subcat-panel') : null;
+      const chevron = toggleBtn.querySelector('.dash-subcat-chevron');
+      if (!panel) return;
+
+      const willExpand = panel.classList.contains('hidden');
+      panel.classList.toggle('hidden', !willExpand);
+      toggleBtn.setAttribute('aria-expanded', willExpand ? 'true' : 'false');
+      if (chevron) chevron.classList.toggle('rotate-180', willExpand);
+
+      if (willExpand) {
+        expandedCategories.add(catName);
+      } else {
+        expandedCategories.delete(catName);
+      }
+    });
+  });
+}
+
+function syncCategoryViewToggleUI(toggleContainer, onModeChange) {
+  if (!toggleContainer) return;
+
+  const buttons = toggleContainer.querySelectorAll('.dash-cat-view-btn');
+  const updateButtons = () => {
+    buttons.forEach((btn) => {
+      const mode = btn.getAttribute('data-cat-view');
+      const isActive = mode === currentCategoryViewMode;
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      btn.classList.toggle('is-active', isActive);
+      btn.classList.toggle('bg-primary/30', isActive);
+      btn.classList.toggle('text-white', isActive);
+      btn.classList.toggle('text-slate-400', !isActive);
+    });
+  };
+
+  if (!toggleContainer.dataset.bound) {
+    toggleContainer.dataset.bound = 'true';
+    buttons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.getAttribute('data-cat-view');
+        if (!nextMode || nextMode === currentCategoryViewMode) return;
+        currentCategoryViewMode = nextMode;
+        updateButtons();
+        if (typeof toggleContainer._onModeChange === 'function') {
+          toggleContainer._onModeChange();
+        }
+      });
+    });
+  }
+
+  toggleContainer._onModeChange = onModeChange;
+  updateButtons();
 }
 
 function renderCreditCardBreakdown({ dashCreditCards, expenses, totalExpense, isSplitByTwoEnabled }) {
@@ -476,6 +680,10 @@ export async function renderDashboardSection({
     .filter((transaction) => transaction.type === 'Income')
     .reduce((sum, transaction) => sum + getEffectiveTransactionAmount(transaction, isSplitByTwoEnabled), 0);
 
+  const catViewToggle = typeof getElementById === 'function' ? getElementById('dash-cat-view-toggle') : null;
+  syncCategoryViewToggleUI(catViewToggle, () => {
+    renderCategoryBreakdown({ dashCategories, expenses, totalExpense, isSplitByTwoEnabled, budgetService });
+  });
   renderCategoryBreakdown({ dashCategories, expenses, totalExpense, isSplitByTwoEnabled, budgetService });
   renderCreditCardBreakdown({ dashCreditCards, expenses, totalExpense, isSplitByTwoEnabled });
   renderFutureExpenses({

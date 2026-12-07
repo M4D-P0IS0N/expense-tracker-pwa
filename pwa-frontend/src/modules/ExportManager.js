@@ -3,7 +3,7 @@
 
 import { exportRetrospectivePdfReport } from "./RetrospectivePdfGenerator.js";
 import { getEffectiveTransactionAmount, shouldApplySplitByTwo, shouldIgnoreThirdParty } from "../utils/splitTransactionAmount.js";
-import { normalizeCategory } from "../utils/categoryUtils.js";
+import { normalizeCategory, normalizeSubcategory } from "../utils/categoryUtils.js";
 
 export function initExportManager(options) {
     const {
@@ -16,6 +16,7 @@ export function initExportManager(options) {
         importFileInput,
         getTransactions,
         TransactionService,
+        SubcategoryService,
         gamificationService,
         updateAvatarUI,
         supabase,
@@ -98,11 +99,14 @@ export function initExportManager(options) {
                 if (t.total_installments > 1) details += "🔢 Parcela " + t.installment_number + "/" + t.total_installments + " ";
                 if (t.is_recurring) details += "🔁 Recorrente ";
 
+                const normalizedSub = normalizeSubcategory(t.subcategory);
+                const categoryDisplay = (t.category || "Geral") + (normalizedSub ? (" › " + normalizedSub) : "");
+
                 return '<tr>' +
           '<td style="white-space:nowrap;">' + dateStr + '</td>' +
           '<td style="color:' + typeColor + '; font-weight:600;">' + (t.type === "Income" ? "Receita" : "Despesa") + '</td>' +
           '<td>' + t.description + '</td>' +
-          '<td>' + (t.category || "Geral") + '</td>' +
+          '<td>' + categoryDisplay + '</td>' +
           '<td style="font-weight:600; text-align:right; white-space:nowrap;">' + formattedVal + splitTag + '</td>' +
           '<td style="font-size:11px; color:#666;">' + details + '</td>' +
         '</tr>';
@@ -222,11 +226,12 @@ export function initExportManager(options) {
                 return;
             }
 
-            const headers = ["Data", "Tipo", "Categoria", "Descrição", "Valor (R$)", "Cartão", "Parcelas"];
+            const headers = ["Data", "Tipo", "Categoria", "Subcategoria", "Descrição", "Valor (R$)", "Cartão", "Parcelas"];
             const rows = transactions.map(t => [
                 t.date,
                 t.type,
                 t.category || "",
+                t.subcategory || "",
                 t.description || "",
                 t.amount,
                 t.credit_card_name || "",
@@ -253,7 +258,7 @@ export function initExportManager(options) {
 
     if (exportJsonBtn) {
         exportJsonBtn.addEventListener("click", async () => {
-            await exportFullJsonBackup({ TransactionService, supabase, showNotification });
+            await exportFullJsonBackup({ TransactionService, SubcategoryService, supabase, showNotification });
             notifyExportSuccess();
         });
     }
@@ -276,14 +281,14 @@ export function initExportManager(options) {
             if (file) {
                 const confirmed = confirm("Deseja restaurar o backup? Os dados importados serão vinculados à sua conta atual.");
                 if (confirmed) {
-                    await importBackup(file, { TransactionService, supabase, showNotification, reloadData });
+                    await importBackup(file, { TransactionService, SubcategoryService, supabase, showNotification, reloadData });
                 }
             }
         });
     }
 }
 
-export async function exportFullJsonBackup({ TransactionService, supabase, showNotification }) {
+export async function exportFullJsonBackup({ TransactionService, SubcategoryService, supabase, showNotification }) {
     try {
         if (!TransactionService) throw new Error("TransactionService não configurado.");
         const transactions = await TransactionService.getAllTransactions();
@@ -293,6 +298,7 @@ export async function exportFullJsonBackup({ TransactionService, supabase, showN
         let achievements = [];
         let monthPreferences = [];
         let notebookNotes = [];
+        let subcategories = [];
 
         if (supabase) {
             const sessionRes = await supabase.auth.getSession();
@@ -313,7 +319,12 @@ export async function exportFullJsonBackup({ TransactionService, supabase, showN
 
                 const { data: nn } = await supabase.from("notebook_notes").select("*").eq("user_id", userId);
                 if (nn) notebookNotes = nn;
+
+                const { data: sc } = await supabase.from("subcategories").select("*").eq("user_id", userId);
+                if (sc) subcategories = sc;
             }
+        } else if (SubcategoryService && typeof SubcategoryService.getAllFromCloud === "function") {
+            subcategories = await SubcategoryService.getAllFromCloud();
         }
 
         const localStorageData = {};
@@ -342,6 +353,7 @@ export async function exportFullJsonBackup({ TransactionService, supabase, showN
                 achievements,
                 monthPreferences,
                 notebookNotes,
+                subcategories,
                 localStorageData
             }
         };
@@ -373,12 +385,13 @@ export async function exportFullCsv({ TransactionService, showNotification }) {
             return;
         }
 
-        const headers = ["ID", "Data", "Tipo", "Categoria", "Descrição", "Valor (R$)", "Cartão", "Parcela", "Total Parcelas", "Recorrente", "DivididoPor2", "Terceiro", "GrupoID"];
+        const headers = ["ID", "Data", "Tipo", "Categoria", "Subcategoria", "Descrição", "Valor (R$)", "Cartão", "Parcela", "Total Parcelas", "Recorrente", "DivididoPor2", "Terceiro", "GrupoID"];
         const rows = transactions.map(t => [
             t.id || "",
             t.date || "",
             t.type || "",
             t.category || "",
+            t.subcategory || "",
             t.description || "",
             t.amount || 0,
             t.credit_card_name || "",
@@ -413,7 +426,7 @@ export async function exportFullCsv({ TransactionService, showNotification }) {
     }
 }
 
-export async function importBackup(file, { TransactionService, supabase, showNotification, reloadData }) {
+export async function importBackup(file, { TransactionService, SubcategoryService, supabase, showNotification, reloadData }) {
     if (!file) return;
 
     try {
@@ -429,7 +442,7 @@ export async function importBackup(file, { TransactionService, supabase, showNot
             throw new Error("Formato de backup não reconhecido.");
         }
 
-        const { transactions, userProfile, savingsGoals, achievements, monthPreferences, notebookNotes, localStorageData } = backupObj.data;
+        const { transactions, userProfile, savingsGoals, achievements, monthPreferences, notebookNotes, subcategories, localStorageData } = backupObj.data;
 
         let userId = null;
         if (supabase) {
@@ -479,6 +492,29 @@ export async function importBackup(file, { TransactionService, supabase, showNot
                 updated_at: new Date().toISOString()
             }));
             await supabase.from("notebook_notes").upsert(notesToUpsert, { onConflict: "user_id,year,month" });
+        }
+
+        if (Array.isArray(subcategories) && subcategories.length > 0) {
+            if (SubcategoryService && typeof SubcategoryService.bulkUpsertSubcategories === "function") {
+                await SubcategoryService.bulkUpsertSubcategories(subcategories);
+            } else if (userId && supabase) {
+                const subcatsToUpsert = subcategories
+                    .filter(s => s && s.category_name && s.name)
+                    .map(s => ({
+                        user_id: userId,
+                        category_name: normalizeCategory(s.category_name).name,
+                        name: normalizeSubcategory(s.name),
+                        updated_at: new Date().toISOString()
+                    }))
+                    .filter(s => s.name);
+                if (subcatsToUpsert.length > 0) {
+                    await supabase.from("subcategories").upsert(subcatsToUpsert, { onConflict: "user_id,category_name,name" });
+                }
+            }
+        }
+
+        if (SubcategoryService && typeof SubcategoryService.registerFromTransactions === "function" && Array.isArray(transactions)) {
+            SubcategoryService.registerFromTransactions(transactions);
         }
 
         if (localStorageData && typeof localStorageData === "object") {

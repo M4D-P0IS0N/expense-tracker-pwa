@@ -38,6 +38,10 @@ export function buildPropagationPayload(updatedTransaction) {
         is_third_party: isExpense ? Boolean(updatedTransaction.is_third_party) : false,
     };
 
+    if (updatedTransaction.subcategory !== undefined) {
+        payload.subcategory = updatedTransaction.subcategory || null;
+    }
+
     if (updatedTransaction.total_installments !== undefined && updatedTransaction.total_installments !== null) {
         payload.total_installments = Number(updatedTransaction.total_installments);
     }

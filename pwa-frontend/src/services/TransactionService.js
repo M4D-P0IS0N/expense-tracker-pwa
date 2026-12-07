@@ -2,6 +2,7 @@ import { supabase } from './supabaseClient.js';
 import { AuthService } from './AuthService.js';
 import { getEffectiveTransactionAmount } from '../utils/splitTransactionAmount.js';
 import { buildPropagationPayload, isGroupedTransaction } from '../utils/transactionPropagation.js';
+import { normalizeSubcategory } from '../utils/categoryUtils.js';
 
 async function getCurrentUserId() {
     const session = await AuthService.getSession();
@@ -116,7 +117,7 @@ export class TransactionService {
             .from('transactions')
             .select('*')
             .eq('user_id', userId)
-            .or(`description.ilike.%${sanitizedQuery}%,category.ilike.%${sanitizedQuery}%`)
+            .or(`description.ilike.%${sanitizedQuery}%,category.ilike.%${sanitizedQuery}%,subcategory.ilike.%${sanitizedQuery}%`)
             .order('date', { ascending: false });
 
         if (error) {
@@ -276,6 +277,7 @@ export class TransactionService {
                 amount: transaction.amount,
                 type: transaction.type, // 'Income' ou 'Expense'
                 category: transaction.category || 'General',
+                subcategory: normalizeSubcategory(transaction.subcategory),
                 date: txDate.toISOString(),
                 is_recurring: isRecurring,
                 credit_card_name: transaction.credit_card_name || null,
@@ -332,6 +334,7 @@ export class TransactionService {
             amount: transaction.amount,
             type: transaction.type,
             category: transaction.category || 'General',
+            subcategory: normalizeSubcategory(transaction.subcategory),
             date: baseDateStr ? new Date(baseDateStr).toISOString() : undefined,
             credit_card_name: transaction.credit_card_name || null,
             is_recurring: isRecurring,
@@ -396,6 +399,7 @@ export class TransactionService {
                             amount: updatedTx.amount,
                             type: updatedTx.type,
                             category: updatedTx.category || 'General',
+                            subcategory: normalizeSubcategory(updatedTx.subcategory),
                             date: futureTxDate.toISOString(),
                             is_recurring: false,
                             credit_card_name: updatedTx.credit_card_name || null,

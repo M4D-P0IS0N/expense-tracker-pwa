@@ -1,6 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { normalizeCategory, FIXED_CATEGORY_EMOJIS } from "../src/utils/categoryUtils.js";
+import {
+  normalizeCategory,
+  normalizeSubcategory,
+  formatCategoryWithSubcategory,
+  FIXED_CATEGORY_EMOJIS,
+} from "../src/utils/categoryUtils.js";
 
 describe("Category Utils Normalization", () => {
   it("should map legacy categories with different emojis to fixed emoji", () => {
@@ -77,5 +82,25 @@ describe("Category Utils Normalization", () => {
     assert.strictEqual(res.name, "Viagem");
     assert.strictEqual(res.emoji, "✈️");
     assert.strictEqual(res.full, "✈️ Viagem");
+  });
+
+  it("should normalize subcategory strings and return null for empty inputs", () => {
+    assert.strictEqual(normalizeSubcategory("  Delivery   Noturno  "), "Delivery Noturno");
+    assert.strictEqual(normalizeSubcategory("   "), null);
+    assert.strictEqual(normalizeSubcategory(""), null);
+    assert.strictEqual(normalizeSubcategory(null), null);
+    assert.strictEqual(normalizeSubcategory(undefined), null);
+  });
+
+  it("should format category with optional subcategory", () => {
+    const withSub = formatCategoryWithSubcategory("🍕 Comida", "  Delivery ");
+    assert.strictEqual(withSub.name, "Comida");
+    assert.strictEqual(withSub.emoji, "🍕");
+    assert.strictEqual(withSub.subcategory, "Delivery");
+    assert.strictEqual(withSub.displayLabel, "Comida › Delivery");
+
+    const withoutSub = formatCategoryWithSubcategory("🚗 Carro", "");
+    assert.strictEqual(withoutSub.subcategory, null);
+    assert.strictEqual(withoutSub.displayLabel, "Carro");
   });
 });

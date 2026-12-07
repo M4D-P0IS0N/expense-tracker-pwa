@@ -7,6 +7,7 @@ export function initContextMenuManager({
   loadData,
   setEditTransactionId,
   openTransactionModal,
+  refreshSubcategoryOptions,
   elements,
 }) {
   const {
@@ -87,6 +88,9 @@ export function initContextMenuManager({
 
     categorySelect.value = normalizedCat.name;
     customCategoryContainer.classList.add('hidden');
+    if (typeof refreshSubcategoryOptions === 'function') {
+      refreshSubcategoryOptions(transaction.subcategory || '');
+    }
   }
 
   async function handleDeleteTransaction() {

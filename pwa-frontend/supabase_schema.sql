@@ -1,4 +1,4 @@
--- Tabela de Perfil de Usuário
+-- Tabela de Perfil de UsuÃ¡rio
 CREATE TABLE user_profiles (
     id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
     level INT NOT NULL DEFAULT 1,
@@ -31,7 +31,7 @@ CREATE TABLE savings_goals (
     user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE
 );
 
--- Tabela de Transações (Income/Expense)
+-- Tabela de TransaÃ§Ãµes (Income/Expense)
 CREATE TABLE transactions (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     description TEXT NOT NULL,
@@ -39,6 +39,7 @@ CREATE TABLE transactions (
     date TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     type TEXT NOT NULL CHECK (type IN ('Income', 'Expense')),
     category TEXT DEFAULT 'General',
+    subcategory TEXT,
     installment_number INT,
     total_installments INT,
     credit_card_name TEXT,
@@ -49,10 +50,25 @@ CREATE TABLE transactions (
     user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE
 );
 
+-- Tabela de Subcategorias por Categoria
+CREATE TABLE subcategories (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    category_name TEXT NOT NULL CHECK (length(trim(category_name)) > 0),
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    CONSTRAINT subcategories_user_category_name_key UNIQUE (user_id, category_name, name)
+);
+
+CREATE INDEX idx_subcategories_user_category
+ON public.subcategories (user_id, category_name);
+
 ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.achievements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.savings_goals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.subcategories ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Users can view own profile"
 ON public.user_profiles
@@ -150,6 +166,31 @@ WITH CHECK (auth.uid() IS NOT NULL AND auth.uid() = user_id);
 
 CREATE POLICY "Users can delete own transactions"
 ON public.transactions
+FOR DELETE
+TO authenticated
+USING (auth.uid() IS NOT NULL AND auth.uid() = user_id);
+
+CREATE POLICY "Users can view own subcategories"
+ON public.subcategories
+FOR SELECT
+TO authenticated
+USING (auth.uid() IS NOT NULL AND auth.uid() = user_id);
+
+CREATE POLICY "Users can insert own subcategories"
+ON public.subcategories
+FOR INSERT
+TO authenticated
+WITH CHECK (auth.uid() IS NOT NULL AND auth.uid() = user_id);
+
+CREATE POLICY "Users can update own subcategories"
+ON public.subcategories
+FOR UPDATE
+TO authenticated
+USING (auth.uid() IS NOT NULL AND auth.uid() = user_id)
+WITH CHECK (auth.uid() IS NOT NULL AND auth.uid() = user_id);
+
+CREATE POLICY "Users can delete own subcategories"
+ON public.subcategories
 FOR DELETE
 TO authenticated
 USING (auth.uid() IS NOT NULL AND auth.uid() = user_id);
