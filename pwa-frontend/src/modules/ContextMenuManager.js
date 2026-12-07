@@ -1,5 +1,6 @@
 import { escapeHtml } from '../utils/escapeHtml.js';
 import { normalizeCategory } from '../utils/categoryUtils.js';
+import { parseUtcDateParts } from '../utils/dateUtils.js';
 
 export function initContextMenuManager({
   transactionService,
@@ -97,8 +98,9 @@ export function initContextMenuManager({
   async function handleDeleteTransaction() {
     if (!selectedTransaction) return;
 
-    const originalDeleteButtonText = ctxDeleteBtn.textContent;
-    ctxDeleteBtn.textContent = 'Apagando...';
+    const isIncome = selectedTransaction.type === 'Income';
+    const originalDeleteButtonHtml = ctxDeleteBtn.innerHTML;
+    ctxDeleteBtn.textContent = 'Excluindo...';
     ctxDeleteBtn.disabled = true;
 
     try {
@@ -128,12 +130,12 @@ export function initContextMenuManager({
 
       closeContextMenu();
       await loadData();
-      showNotification('Despesa apagada com sucesso.', 'success');
+      showNotification(isIncome ? 'Receita excluída com sucesso.' : 'Despesa excluída com sucesso.', 'success');
     } catch (error) {
       console.error('Falha ao apagar a transação parcelada/recorrente:', error);
-      showNotification('Não foi possível apagar a despesa. Verifique sua conexão e tente novamente.', 'error');
+      showNotification('Não foi possível excluir a transação. Verifique sua conexão e tente novamente.', 'error');
     } finally {
-      ctxDeleteBtn.textContent = originalDeleteButtonText;
+      ctxDeleteBtn.innerHTML = originalDeleteButtonHtml;
       ctxDeleteBtn.disabled = false;
     }
   }
@@ -151,9 +153,10 @@ export function initContextMenuManager({
     amountInput.value = selectedTransaction.amount;
     descriptionInput.value = selectedTransaction.description;
 
-    const originalDate = new Date(selectedTransaction.date);
-    originalDate.setMinutes(originalDate.getMinutes() - originalDate.getTimezoneOffset());
-    dateInput.valueAsDate = originalDate;
+    const parts = parseUtcDateParts(selectedTransaction.date);
+    if (parts) {
+      dateInput.value = `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+    }
 
     populateCategoryFields(selectedTransaction);
     cardInput.value = selectedTransaction.credit_card_name || '';

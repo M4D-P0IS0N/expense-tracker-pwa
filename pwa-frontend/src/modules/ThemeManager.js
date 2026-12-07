@@ -1,27 +1,44 @@
+import { accountStorage, getStorageAccount } from '../services/accountStorage.js';
+
 /**
  * ThemeManager.js
- * Responsável por gerenciar a seleção, aplicação e persistência de temas visuais do aplicativo.
+ * Responsável por gerenciar a seleção, aplicação e persistência de temas visuais do aplicativo,
+ * isolando a preferência por conta autenticada com fallback seguro para o navegador local.
  */
 
 const STORAGE_KEY = 'expense_tracker_design_theme';
+
+function readSavedTheme() {
+  if (getStorageAccount()) {
+    const scopedTheme = accountStorage.getItem(STORAGE_KEY);
+    if (scopedTheme) return scopedTheme;
+  }
+  return (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY)) || 'default';
+}
+
+function persistTheme(themeName) {
+  if (getStorageAccount()) {
+    accountStorage.setItem(STORAGE_KEY, themeName);
+  }
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(STORAGE_KEY, themeName);
+  }
+}
 
 export function initThemeManager() {
   const themeSelectorBtn = document.getElementById('theme-selector-btn');
   const themeDropdown = document.getElementById('theme-dropdown');
   const themeOptionBtns = document.querySelectorAll('.theme-opt-btn');
 
-  // Recupera tema salvo ou usa 'default'
-  const savedTheme = localStorage.getItem(STORAGE_KEY) || 'default';
+  const savedTheme = readSavedTheme();
   applyTheme(savedTheme);
 
   if (themeSelectorBtn && themeDropdown) {
-    // Abrir/Fechar dropdown ao clicar no botão
     themeSelectorBtn.addEventListener('click', (event) => {
       event.stopPropagation();
       themeDropdown.classList.toggle('hidden');
     });
 
-    // Fechar ao clicar fora
     document.addEventListener('click', (event) => {
       if (!themeDropdown.contains(event.target) && !themeSelectorBtn.contains(event.target)) {
         themeDropdown.classList.add('hidden');
@@ -29,7 +46,6 @@ export function initThemeManager() {
     });
   }
 
-  // Event Listeners para cada opção do dropdown
   themeOptionBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       const selectedTheme = btn.getAttribute('data-theme-opt');
@@ -44,16 +60,20 @@ export function initThemeManager() {
 }
 
 export function applyTheme(themeName) {
+  const normalized = themeName === 'schematic' ? 'schematic' : 'default';
   const rootElement = document.documentElement;
+  rootElement.setAttribute('data-theme', normalized);
 
-  if (themeName === 'schematic') {
-    rootElement.setAttribute('data-theme', 'schematic');
-  } else {
-    rootElement.setAttribute('data-theme', 'default');
+  persistTheme(normalized);
+  updateThemeDropdownUI(normalized);
+
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    if (typeof window.CustomEvent === 'function') {
+      window.dispatchEvent(new window.CustomEvent('app:themechange', { detail: { theme: normalized } }));
+    } else if (typeof window.Event === 'function') {
+      window.dispatchEvent(new window.Event('app:themechange'));
+    }
   }
-
-  localStorage.setItem(STORAGE_KEY, themeName);
-  updateThemeDropdownUI(themeName);
 }
 
 function updateThemeDropdownUI(activeTheme) {

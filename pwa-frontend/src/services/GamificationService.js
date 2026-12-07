@@ -1,4 +1,21 @@
-import { accountStorage } from './accountStorage.js';
+import { accountStorage, assertStorageAccount, getStorageAccount } from './accountStorage.js';
+import { supabase } from './supabaseClient.js';
+import { AuthService } from './AuthService.js';
+
+async function getCurrentUserId() {
+    const accountAtStart = getStorageAccount();
+    try {
+        const session = await AuthService.getSession();
+        if (session?.user?.id) {
+            assertStorageAccount(accountAtStart);
+            if (session.user.id !== accountAtStart) return null;
+        }
+        return session?.user?.id || null;
+    } catch {
+        return null;
+    }
+}
+
 export class GamificationService {
     static storageKey = '@appdecustos/user_profile';
 
@@ -52,6 +69,7 @@ export class GamificationService {
         firstLoginDate: null,
         surplusMonths: 0,
         budgetWeeks: 0,
+        evaluatedClosedMonths: [],
         totalSavingsGoals: 0,
         dataExportsCount: 0,
         earlyBirdCount: 0,
@@ -121,9 +139,35 @@ export class GamificationService {
         return profile;
     }
 
-    static saveProfile(profile) {
+    static saveProfile(profile, { syncCloud = false } = {}) {
         profile.LastUpdated = new Date().toISOString();
         accountStorage.setItem(this.storageKey, JSON.stringify(profile));
+        if (syncCloud) {
+            this.pushLevelProgressToCloud(profile);
+        }
+    }
+
+    static pushLevelProgressToCloud(profile) {
+        if (!supabase || !profile) return;
+        getCurrentUserId()
+            .then(async (userId) => {
+                if (!userId) return;
+                const nowIso = new Date().toISOString();
+                const { error } = await supabase
+                    .from('user_profiles')
+                    .upsert({
+                        id: userId,
+                        level: profile.Level || 1,
+                        current_xp: profile.CurrentXP || 0,
+                        xp_to_next_level: profile.XPToNextLevel || this.XP_PER_LEVEL,
+                        last_sync: nowIso,
+                        last_updated: nowIso,
+                    }, { onConflict: 'id' });
+                if (error) {
+                    console.warn('Falha ao sincronizar nível RPG na nuvem:', error);
+                }
+            })
+            .catch(() => {});
     }
 
     static getStageDefinition(stageId) {
@@ -197,12 +241,10 @@ export class GamificationService {
                 if (profile.categoryCount >= 5) this.tryUnlockAchievement(profile, "category_explorer");
             }
 
-            if (transactionData.date) {
-                const txDate = new Date(transactionData.date);
-                if (!isNaN(txDate.getTime()) && txDate.getHours() < 8) {
-                    profile.earlyBirdCount = (profile.earlyBirdCount || 0) + 1;
-                    this.tryUnlockAchievement(profile, "early_bird");
-                }
+            const checkHour = new Date().getHours();
+            if (checkHour < 8) {
+                profile.earlyBirdCount = (profile.earlyBirdCount || 0) + 1;
+                this.tryUnlockAchievement(profile, "early_bird");
             }
         }
 
@@ -213,7 +255,7 @@ export class GamificationService {
         if (profile.totalTransactions >= 1000) this.tryUnlockAchievement(profile, "tx_1000");
         if (profile.totalTransactions >= 2000) this.tryUnlockAchievement(profile, "tx_2000");
 
-        this.saveProfile(profile);
+        this.saveProfile(profile, { syncCloud: true });
         return profile;
     }
 
@@ -222,7 +264,7 @@ export class GamificationService {
         profile.totalSavingsGoals = (profile.totalSavingsGoals || 0) + 1;
         this.tryUnlockAchievement(profile, "savings_first");
         this.addXP(profile, 100);
-        this.saveProfile(profile);
+        this.saveProfile(profile, { syncCloud: true });
         return profile;
     }
 
@@ -230,7 +272,7 @@ export class GamificationService {
         let profile = this.getProfile();
         this.tryUnlockAchievement(profile, "savings_champion");
         this.addXP(profile, 200);
-        this.saveProfile(profile);
+        this.saveProfile(profile, { syncCloud: true });
         return profile;
     }
 
@@ -239,7 +281,7 @@ export class GamificationService {
         profile.dataExportsCount = (profile.dataExportsCount || 0) + 1;
         this.tryUnlockAchievement(profile, "exporter_pro");
         this.addXP(profile, 50);
-        this.saveProfile(profile);
+        this.saveProfile(profile, { syncCloud: true });
         return profile;
     }
 
@@ -294,6 +336,42 @@ export class GamificationService {
         this.saveProfile(profile);
     }
 
+    /**
+     * Evaluates a completed past month once to progress surplus and budget discipline achievements.
+     */
+    static evaluateClosedMonthDiscipline({ year, month, income, totalExpense, hasBudgetsConfigured = false, allBudgetsRespected = false }) {
+        const now = new Date();
+        const isClosedPastMonth = year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1);
+        if (!isClosedPastMonth || (income <= 0 && totalExpense <= 0)) return;
+
+        const periodKey = `${year}-${String(month).padStart(2, '0')}`;
+        const profile = this.getProfile();
+        if (!Array.isArray(profile.evaluatedClosedMonths)) {
+            profile.evaluatedClosedMonths = [];
+        }
+        if (profile.evaluatedClosedMonths.includes(periodKey)) return;
+
+        profile.evaluatedClosedMonths.push(periodKey);
+        if (income > totalExpense && income > 0) {
+            profile.surplusMonths = (profile.surplusMonths || 0) + 1;
+            if (profile.surplusMonths >= 3) {
+                this.tryUnlockAchievement(profile, "secret_pao_duro");
+            }
+        } else {
+            profile.surplusMonths = 0;
+        }
+
+        if (hasBudgetsConfigured && allBudgetsRespected && totalExpense > 0) {
+            profile.budgetWeeks = Math.min(4, (profile.budgetWeeks || 0) + 4);
+            this.addXP(profile, this.XP_BUDGET_WEEKLY);
+            if (profile.budgetWeeks >= 4) {
+                this.tryUnlockAchievement(profile, "budget_master");
+            }
+        }
+
+        this.saveProfile(profile, { syncCloud: true });
+    }
+
     static getAchievementProgress(achievementDef, profile) {
         if (!achievementDef.TrackKey) return { current: 0, max: achievementDef.MaxProgress || 1 };
         const current = Math.min(profile[achievementDef.TrackKey] || 0, achievementDef.MaxProgress);
@@ -301,16 +379,42 @@ export class GamificationService {
     }
 
     /**
-     * Sincroniza o perfil com dados históricos do banco. 
+     * Sincroniza o perfil com dados históricos e progresso salvo na nuvem (`user_profiles`).
      */
     static async syncWithDatabase(TransactionService) {
         let profile = this.getProfile();
         if (!TransactionService) return profile;
 
-        const totalCount = await TransactionService.getTotalTransactionCount();
-        const firstDateStr = await TransactionService.getFirstTransactionDate();
+        const [totalCount, firstDateStr, userId] = await Promise.all([
+            TransactionService.getTotalTransactionCount(),
+            TransactionService.getFirstTransactionDate(),
+            getCurrentUserId(),
+        ]);
 
         let updated = false;
+        let shouldPushCloud = false;
+
+        if (userId && supabase) {
+            try {
+                const { data: cloudProf, error } = await supabase
+                    .from('user_profiles')
+                    .select('level, current_xp, xp_to_next_level')
+                    .eq('id', userId)
+                    .maybeSingle();
+
+                if (!error && cloudProf) {
+                    const cloudTotalXp = ((cloudProf.level || 1) - 1) * this.XP_PER_LEVEL + (cloudProf.current_xp || 0);
+                    if (cloudTotalXp > (profile.TotalXP || 0)) {
+                        this.addXP(profile, cloudTotalXp - (profile.TotalXP || 0));
+                        updated = true;
+                    } else if ((profile.TotalXP || 0) > cloudTotalXp) {
+                        shouldPushCloud = true;
+                    }
+                }
+            } catch {
+                // Offline fallback
+            }
+        }
 
         if (totalCount > (profile.totalTransactions || 0)) {
             profile.totalTransactions = totalCount;
@@ -321,12 +425,14 @@ export class GamificationService {
             if (profile.totalTransactions >= 1000) this.tryUnlockAchievement(profile, "tx_1000");
             if (profile.totalTransactions >= 2000) this.tryUnlockAchievement(profile, "tx_2000");
             updated = true;
+            shouldPushCloud = true;
         }
 
         const minimumExpectedXP = (profile.totalTransactions || 0) * this.XP_PER_TRANSACTION;
         if ((profile.TotalXP || 0) < minimumExpectedXP) {
             this.addXP(profile, minimumExpectedXP - (profile.TotalXP || 0));
             updated = true;
+            shouldPushCloud = true;
         }
 
         if (firstDateStr && !profile.firstLoginDate) {
@@ -344,9 +450,10 @@ export class GamificationService {
         }
 
         if (updated) {
-            this.saveProfile(profile);
+            this.saveProfile(profile, { syncCloud: shouldPushCloud });
+        } else if (shouldPushCloud) {
+            this.pushLevelProgressToCloud(profile);
         }
         return profile;
     }
 }
-

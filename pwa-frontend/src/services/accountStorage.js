@@ -7,7 +7,7 @@ export function isRestorableKey(key) {
   return ['@appdecustos/budgets', '@appdecustos/savings_goals', '@appdecustos/user_profile',
     '@appdecustos/subcategories', '@appdecustos/notebook_notes', '@appdecustos/notebook_meta',
     '@appdecustos/larissa_notes', '@appdecustos/larissa_meta', 'baseNetWorth', 'userDisplayName',
-    'onboardingCompleted', 'patrimonioCalibrated', 'splitByTwoEnabled'].includes(key)
+    'onboardingCompleted', 'patrimonioCalibrated', 'splitByTwoEnabled', 'expense_tracker_design_theme'].includes(key)
     || /^@appdecustos\/notebook_\d{4}_(?:[1-9]|1[0-2])$/.test(key)
     || /^split_by_two_\d{4}_(?:[1-9]|1[0-2])$/.test(key);
 }

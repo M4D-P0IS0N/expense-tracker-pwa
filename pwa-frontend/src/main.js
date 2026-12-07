@@ -40,6 +40,8 @@ let currentSort = 'date-desc';
 let currentTab = 'All';
 let isSplitByTwoEnabled = false;
 let currentCalculatedNetWorth = 0;
+let activeLoadSeq = 0;
+let activeDashboardSeq = 0;
 
 // --- DOM Elements ---
 const balanceEl = document.getElementById('total-balance');
@@ -265,13 +267,22 @@ async function initializeApp() {
   // Init neural border
   initNeuralBorder();
 
-  // Sincronização em segundo plano das preferências mensais e bloco de notas
+  // Sincronização em segundo plano das preferências mensais, caixinhas e bloco de notas
   MonthPreferencesService.syncAllPreferences().catch((err) => {
     console.warn('Erro ao sincronizar preferências no carregamento:', err);
   });
   NotebookService.syncAllNotes().catch((err) => {
     console.warn('Erro ao sincronizar notas no carregamento:', err);
   });
+  SavingsService.syncWithCloud()
+    .then(() => {
+      if (currentTab === 'Dashboard') {
+        renderSavingsGoals();
+      }
+    })
+    .catch((err) => {
+      console.warn('Erro ao sincronizar caixinhas no carregamento:', err);
+    });
   SubcategoryService.syncAllSubcategories()
     .then(() => {
       if (typeof refreshSubcategoryOptions === 'function') {
@@ -412,9 +423,39 @@ initExportManager({
 
 
 // --- Business Logic ---
-async function loadData() {
-  listEl.innerHTML = '<div class="text-center text-slate-400 py-8">Carregando...</div>';
+async function loadData(options = {}) {
+  const requestSeq = ++activeLoadSeq;
+  const isSearching = currentSearchQuery.length > 0;
+  const selectedMonth = parseInt(filterMonthEl.value, 10);
+  const selectedYear = parseInt(filterYearEl.value, 10);
+
+  // Instant render from memory cache when switching back to an already-visited month
+  const cachedMonthRows = (!isSearching && !options.forceRefresh && typeof TransactionService.getCachedTransactions === 'function')
+    ? TransactionService.getCachedTransactions(selectedYear, selectedMonth)
+    : null;
+
+  if (cachedMonthRows) {
+    transactions = cachedMonthRows;
+    transactions.forEach((tx) => {
+      const norm = normalizeCategory(tx.category);
+      if (tx.category !== norm.full) tx.category = norm.full;
+    });
+    updateUI();
+    if (currentTab === 'Dashboard') {
+      renderDashboard();
+    }
+    return;
+  }
+
   emptyEl.style.display = 'none';
+  if (listEl.children.length === 0 || (listEl.children.length === 1 && listEl.firstElementChild === emptyEl)) {
+    const loadingDiv = document.createElement('div');
+    loadingDiv.className = 'text-center text-slate-400 py-8';
+    loadingDiv.textContent = 'Carregando...';
+    listEl.replaceChildren(loadingDiv);
+  } else {
+    listEl.classList.add('opacity-60', 'pointer-events-none', 'transition-opacity', 'duration-150');
+  }
 
   try {
     const pendingDeletedIds = TrashService.getDeletedIds();
@@ -423,70 +464,104 @@ async function loadData() {
       TrashService.clearTrash();
     }
 
-    if (currentSearchQuery.length > 0) {
-      transactions = await TransactionService.searchTransactions(currentSearchQuery);
+    let fetchedTransactions;
+    if (isSearching) {
+      fetchedTransactions = await TransactionService.searchTransactions(currentSearchQuery);
     } else {
-      const selectedMonth = parseInt(filterMonthEl.value);
-      const selectedYear = parseInt(filterYearEl.value);
-      transactions = await TransactionService.getTransactions(selectedYear, selectedMonth);
+      fetchedTransactions = await TransactionService.getTransactions(selectedYear, selectedMonth, options);
     }
 
-    const unnormalizedTransactions = [];
+    // Discard stale out-of-order responses when the user changed months rapidly
+    if (requestSeq !== activeLoadSeq) {
+      return;
+    }
+
+    transactions = Array.isArray(fetchedTransactions) ? fetchedTransactions : [];
     transactions.forEach((tx) => {
       const norm = normalizeCategory(tx.category);
       if (tx.category !== norm.full) {
         tx.category = norm.full;
-        unnormalizedTransactions.push(tx);
       }
     });
 
-    if (unnormalizedTransactions.length > 0) {
-      TransactionService.bulkUpsertTransactions(unnormalizedTransactions).catch((err) => {
-        console.warn('Falha ao sincronizar categorias normalizadas no banco de dados:', err);
-      });
-    }
-
     SubcategoryService.registerFromTransactions(transactions);
+    listEl.classList.remove('opacity-60', 'pointer-events-none');
 
     updateUI();
-    // Check if we are in Dashboard mode
     if (currentTab === 'Dashboard') {
       renderDashboard();
     }
-    // Check if patrimônio reminder should be shown (first-time calibration)
+
+    if (!isSearching && transactions.length > 0 && typeof GamificationService.evaluateClosedMonthDiscipline === 'function') {
+      let monthIncome = 0;
+      let monthExpense = 0;
+      const catTotals = {};
+      transactions.forEach((tx) => {
+        if (tx.type === 'Income') monthIncome += Number(tx.amount) || 0;
+        else {
+          const amt = Number(tx.amount) || 0;
+          monthExpense += amt;
+          const cName = normalizeCategory(tx.category).name;
+          catTotals[cName] = (catTotals[cName] || 0) + amt;
+        }
+      });
+      const budgets = BudgetService.getBudgets();
+      const budgetKeys = Object.keys(budgets).filter((k) => budgets[k] > 0);
+      const allRespected = budgetKeys.length > 0 && budgetKeys.every((k) => (catTotals[k] || 0) <= budgets[k]);
+      GamificationService.evaluateClosedMonthDiscipline({
+        year: selectedYear,
+        month: selectedMonth,
+        income: monthIncome,
+        totalExpense: monthExpense,
+        hasBudgetsConfigured: budgetKeys.length > 0,
+        allBudgetsRespected: allRespected,
+      });
+      updateAvatarUI();
+    }
+
     checkPatrimonioReminder();
   } catch (e) {
+    if (requestSeq !== activeLoadSeq) return;
+    listEl.classList.remove('opacity-60', 'pointer-events-none');
     console.error("Failed to load transactions", e);
-    listEl.innerHTML = '<div class="text-center text-red-400 py-8">Erro ao carregar dados.</div>';
+    const errDiv = document.createElement('div');
+    errDiv.className = 'text-center text-red-400 py-8';
+    errDiv.textContent = 'Erro ao carregar dados.';
+    listEl.replaceChildren(errDiv);
   }
 }
 
 async function renderDashboard() {
+  const dashSeq = ++activeDashboardSeq;
   try {
-  await renderDashboardSection({
-    transactions,
-    budgetService: BudgetService,
-    transactionService: TransactionService,
-    parseBrazilianCurrency,
-    markPatrimonioCalibrated,
-    patrimonioReminder,
-    renderDashboard,
-    renderSavingsGoals,
-    dashCategories,
-    dashCreditCards,
-    dashForecast,
-    dashInsights,
-    dashNetworth,
-    dashNetworthTrend,
-    filterMonthEl,
-    filterYearEl,
-    isSplitByTwoEnabled,
-    getElementById: (elementId) => document.getElementById(elementId),
-    onNetWorthCalculated: (netWorthValue) => {
-      currentCalculatedNetWorth = netWorthValue;
-    },
-  });
+    await renderDashboardSection({
+      transactions,
+      budgetService: BudgetService,
+      transactionService: TransactionService,
+      parseBrazilianCurrency,
+      markPatrimonioCalibrated,
+      patrimonioReminder,
+      renderDashboard,
+      renderSavingsGoals,
+      dashCategories,
+      dashCreditCards,
+      dashForecast,
+      dashInsights,
+      dashNetworth,
+      dashNetworthTrend,
+      filterMonthEl,
+      filterYearEl,
+      isSplitByTwoEnabled,
+      isCancelled: () => dashSeq !== activeDashboardSeq,
+      getElementById: (elementId) => document.getElementById(elementId),
+      onNetWorthCalculated: (netWorthValue) => {
+        if (dashSeq === activeDashboardSeq) {
+          currentCalculatedNetWorth = netWorthValue;
+        }
+      },
+    });
   } catch (error) {
+    if (dashSeq !== activeDashboardSeq) return;
     console.error('Erro ao carregar dashboard:', error);
     dashNetworth.textContent = 'Indisponível';
     dashNetworthTrend.textContent = 'Verifique a conexão';
@@ -697,7 +772,17 @@ initNetworthCalibrationManager({
 // initNeuralBorder() is imported and called from DOMContentLoaded
 
 // Pull-to-Refresh -> ./modules/PullToRefresh.js
-initPullToRefresh();
+initPullToRefresh({
+  onRefresh: async () => {
+    TransactionService.invalidateCache();
+    await Promise.all([
+      loadData({ forceRefresh: true }),
+      MonthPreferencesService.syncAllPreferences().catch(() => {}),
+      SavingsService.syncWithCloud().catch(() => {}),
+      NotebookService.syncAllNotes().catch(() => {}),
+    ]);
+  },
+});
 
 // Theme Manager -> ./modules/ThemeManager.js
 initThemeManager();

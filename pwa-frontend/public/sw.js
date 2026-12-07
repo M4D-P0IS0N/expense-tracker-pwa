@@ -1,4 +1,4 @@
-const CACHE_NAME = 'app-de-custos-v55';
+const CACHE_NAME = 'app-de-custos-v56';
 
 const urlsToCache = [
     './',

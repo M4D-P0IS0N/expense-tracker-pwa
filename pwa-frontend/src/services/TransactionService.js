@@ -1,22 +1,74 @@
 import { accountStorage, assertStorageAccount, getStorageAccount } from './accountStorage.js';
 import { supabase } from './supabaseClient.js';
 import { AuthService } from './AuthService.js';
+import { MonthPreferencesService } from './MonthPreferencesService.js';
 import { getEffectiveTransactionAmount } from '../utils/splitTransactionAmount.js';
 import { validateTransaction } from '../utils/backupValidation.js';
 import { fetchAllRows } from '../utils/pagination.js';
 import { normalizeSubcategory } from '../utils/categoryUtils.js';
+import { addUtcMonthsToParts, parseUtcDateParts } from '../utils/dateUtils.js';
+
+let cacheOwnerId = null;
+let cacheSupabaseFromRef = null;
+const monthTransactionsCache = new Map();
+const inFlightMonthRequests = new Map();
+let historicalLedgerCache = null;
+let inFlightLedgerPromise = null;
+let baseNetWorthMemo = undefined;
+
+function resetAllCaches() {
+    monthTransactionsCache.clear();
+    inFlightMonthRequests.clear();
+    historicalLedgerCache = null;
+    inFlightLedgerPromise = null;
+    baseNetWorthMemo = undefined;
+}
+
+function syncCacheScope(userId) {
+    const currentFromRef = supabase?.from || null;
+    if (cacheOwnerId !== userId || cacheSupabaseFromRef !== currentFromRef) {
+        resetAllCaches();
+        cacheOwnerId = userId;
+        cacheSupabaseFromRef = currentFromRef;
+    }
+}
+
+function cloneTransactions(list) {
+    return Array.isArray(list) ? list.map((tx) => ({ ...tx })) : [];
+}
 
 async function getCurrentUserId() {
     const accountAtStart = getStorageAccount();
     const session = await AuthService.getSession();
     if (session?.user?.id) {
-            assertStorageAccount(accountAtStart);
-            if (session.user.id !== accountAtStart) throw new Error('A conta mudou. Recarregue a página.');
-        }
-        return session?.user?.id || null;
+        assertStorageAccount(accountAtStart);
+        if (session.user.id !== accountAtStart) throw new Error('A conta mudou. Recarregue a página.');
+    }
+    return session?.user?.id || null;
 }
 
 export class TransactionService {
+    static invalidateCache() {
+        resetAllCaches();
+    }
+
+    /**
+     * Synchronously returns cached transactions for (year, month) if available for the active account.
+     * Automatically disabled if getTransactions is mocked in tests.
+     */
+    static getCachedTransactions(year, month) {
+        if (this.getTransactions !== ORIGINAL_GET_TRANSACTIONS) {
+            return null;
+        }
+        const activeUser = getStorageAccount();
+        if (!activeUser || cacheOwnerId !== activeUser || cacheSupabaseFromRef !== (supabase?.from || null)) {
+            return null;
+        }
+        const key = `${parseInt(year, 10)}-${parseInt(month, 10)}`;
+        const hit = monthTransactionsCache.get(key);
+        return hit ? cloneTransactions(hit) : null;
+    }
+
     static async ensureUserProfile(userId) {
         if (!userId) return null;
 
@@ -41,32 +93,59 @@ export class TransactionService {
 
     /**
      * Get all transactions ordered by date descending, filtered by year and month
-     * @param {number} year 
+     * @param {number} year
      * @param {number} month (1-12)
+     * @param {{ forceRefresh?: boolean }} [options]
      */
-    static async getTransactions(year, month) {
+    static async getTransactions(year, month, options = {}) {
         const userId = await getCurrentUserId();
         if (!userId) return [];
 
+        syncCacheScope(userId);
         const parsedYear = parseInt(year, 10);
         const parsedMonth = parseInt(month, 10);
+        const cacheKey = `${parsedYear}-${parsedMonth}`;
+
+        if (!options.forceRefresh && monthTransactionsCache.has(cacheKey)) {
+            return cloneTransactions(monthTransactionsCache.get(cacheKey));
+        }
+
+        if (inFlightMonthRequests.has(cacheKey)) {
+            const sharedData = await inFlightMonthRequests.get(cacheKey);
+            return cloneTransactions(sharedData);
+        }
+
         const padMonth = String(parsedMonth).padStart(2, '0');
         const startDate = `${parsedYear}-${padMonth}-01T00:00:00.000Z`;
         const lastDay = new Date(Date.UTC(parsedYear, parsedMonth, 0)).getUTCDate();
         const endDate = `${parsedYear}-${padMonth}-${String(lastDay).padStart(2, '0')}T23:59:59.999Z`;
 
-        const { data, error } = await fetchAllRows(() => supabase.from('transactions')
-            .select('*')
-            .eq('user_id', userId)
-            .gte('date', startDate)
-            .lte('date', endDate)
-            .order('date', { ascending: false }).order('id', { ascending: true }));
+        const requestPromise = (async () => {
+            const { data, error } = await fetchAllRows(() => supabase.from('transactions')
+                .select('*')
+                .eq('user_id', userId)
+                .gte('date', startDate)
+                .lte('date', endDate)
+                .order('date', { ascending: false }).order('id', { ascending: true }));
 
-        if (error) {
-            console.error("Error fetching transactions:", error);
-            throw error;
+            if (error) {
+                console.error("Error fetching transactions:", error);
+                throw error;
+            }
+
+            assertStorageAccount(userId);
+            const safeRows = Array.isArray(data) ? data : [];
+            monthTransactionsCache.set(cacheKey, safeRows);
+            return safeRows;
+        })();
+
+        inFlightMonthRequests.set(cacheKey, requestPromise);
+        try {
+            const rows = await requestPromise;
+            return cloneTransactions(rows);
+        } finally {
+            inFlightMonthRequests.delete(cacheKey);
         }
-        return data;
     }
 
     /**
@@ -139,6 +218,11 @@ export class TransactionService {
         const userId = await getCurrentUserId();
         if (!userId) return Number(accountStorage.getItem('baseNetWorth') || 0);
 
+        syncCacheScope(userId);
+        if (baseNetWorthMemo !== undefined) {
+            return baseNetWorthMemo;
+        }
+
         try {
             const { data, error } = await supabase
                 .from('user_profiles')
@@ -150,13 +234,16 @@ export class TransactionService {
             if (!error && data && data.base_net_worth !== null && data.base_net_worth !== undefined) {
                 const base = Number(data.base_net_worth || 0);
                 accountStorage.setItem('baseNetWorth', base.toString());
+                baseNetWorthMemo = base;
                 return base;
             }
         } catch (err) {
             console.error("Error reading baseNetWorth from Supabase:", err);
         }
 
-        return Number(accountStorage.getItem('baseNetWorth') || 0);
+        const fallback = Number(accountStorage.getItem('baseNetWorth') || 0);
+        baseNetWorthMemo = fallback;
+        return fallback;
     }
 
     /**
@@ -164,7 +251,7 @@ export class TransactionService {
      */
     static async updateBaseNetWorth(newBaseAmount) {
         const numericBase = Number(newBaseAmount) || 0;
-        
+
         if (!Number.isFinite(Number(newBaseAmount))) throw new Error("Saldo inválido.");
 
         const userId = await getCurrentUserId();
@@ -184,14 +271,22 @@ export class TransactionService {
         }
         assertStorageAccount(userId);
         accountStorage.setItem('baseNetWorth', numericBase.toString());
+        syncCacheScope(userId);
+        baseNetWorthMemo = numericBase;
     }
 
     /**
-     * Fast global sum for Net Worth (Receitas - Despesas) up to the specified month/year
+     * Fast global sum for Net Worth (Receitas - Despesas) up to the specified month/year.
+     * Reuses an account-scoped in-memory ledger across month switches and invalidates on any write.
      */
     static async getNetWorth(year, month, isSplitByTwoEnabled = false) {
         const userId = await getCurrentUserId();
         if (!userId) return Number(accountStorage.getItem('baseNetWorth') || 0);
+
+        syncCacheScope(userId);
+
+        // Ensure historical split-by-two preferences are loaded before summing multi-month history
+        await MonthPreferencesService.ensureSynced().catch(() => {});
 
         const baseNetWorth = await this.getBaseNetWorth();
 
@@ -201,17 +296,40 @@ export class TransactionService {
         const lastDay = new Date(Date.UTC(parsedYear, parsedMonth, 0)).getUTCDate();
         const endOfMonthISO = `${parsedYear}-${padMonth}-${String(lastDay).padStart(2, '0')}T23:59:59.999Z`;
 
-        const { data, error } = await fetchAllRows(() => supabase.from('transactions')
-            .select('amount, type, date, is_split_by_2, is_third_party')
-            .eq('user_id', userId)
-            .lte('date', endOfMonthISO).order('id', { ascending: true }));
+        let ledgerRows = historicalLedgerCache;
+        if (!ledgerRows) {
+            if (!inFlightLedgerPromise) {
+                inFlightLedgerPromise = (async () => {
+                    const { data, error } = await fetchAllRows(() => supabase.from('transactions')
+                        .select('amount, type, date, is_split_by_2, is_third_party')
+                        .eq('user_id', userId)
+                        .order('id', { ascending: true }));
 
-        if (error) {
-            console.error("Error fetching net worth:", error);
-            throw error;
+                    if (error) {
+                        console.error("Error fetching net worth:", error);
+                        throw error;
+                    }
+                    assertStorageAccount(userId);
+                    const rows = Array.isArray(data) ? data : [];
+                    historicalLedgerCache = rows;
+                    return rows;
+                })();
+            }
+            try {
+                ledgerRows = await inFlightLedgerPromise;
+            } finally {
+                inFlightLedgerPromise = null;
+            }
         }
 
-        const historicalDiff = data.reduce((acc, tx) => {
+        const endTimestamp = Date.parse(endOfMonthISO);
+        const historicalDiff = ledgerRows.reduce((acc, tx) => {
+            if (tx.date) {
+                const txTime = Date.parse(tx.date);
+                if (!Number.isNaN(txTime) && txTime > endTimestamp) {
+                    return acc;
+                }
+            }
             const effectiveTransactionAmount = getEffectiveTransactionAmount(tx, isSplitByTwoEnabled);
             return tx.type === 'Income' ? acc + effectiveTransactionAmount : acc - effectiveTransactionAmount;
         }, 0);
@@ -246,7 +364,7 @@ export class TransactionService {
     }
 
     /**
-     * Add a new transaction (supports multiple installments)
+     * Add a new transaction (supports multiple installments and UTC-safe month progression)
      */
     static async addTransaction(transaction) {
         validateTransaction(transaction);
@@ -260,32 +378,27 @@ export class TransactionService {
         const isRecurring = Boolean(transaction.is_recurring);
         const recurringGroupId = isRecurring ? crypto.randomUUID() : null;
 
-        let baseDateStr = transaction.date;
-        if (baseDateStr && baseDateStr.length === 10) {
-            baseDateStr += 'T12:00:00Z';
-        }
-        const baseDate = baseDateStr ? new Date(baseDateStr) : new Date();
+        const nowUtc = new Date();
+        const baseParts = parseUtcDateParts(transaction.date) || {
+            year: nowUtc.getUTCFullYear(),
+            month: nowUtc.getUTCMonth() + 1,
+            day: nowUtc.getUTCDate(),
+        };
 
         const txList = [];
         const installmentsToGenerate = isRecurring ? 12 : (totalInstallments - currentInstallment + 1);
 
         for (let i = 0; i < installmentsToGenerate; i++) {
-            const txDate = new Date(baseDate);
-            const originalDay = baseDate.getDate();
-            txDate.setMonth(baseDate.getMonth() + i);
-
-            if (txDate.getDate() !== originalDay) {
-                txDate.setDate(0);
-            }
+            const targetDate = addUtcMonthsToParts(baseParts, i);
 
             const txToInsert = {
                 user_id: userId,
                 description: transaction.description,
                 amount: transaction.amount,
-                type: transaction.type, // 'Income' ou 'Expense'
+                type: transaction.type,
                 category: transaction.category || 'General',
                 subcategory: normalizeSubcategory(transaction.subcategory),
-                date: txDate.toISOString(),
+                date: targetDate.isoString,
                 is_recurring: isRecurring,
                 credit_card_name: transaction.credit_card_name || null,
                 is_split_by_2: transaction.type === 'Expense' ? Boolean(transaction.is_split_by_2) : false,
@@ -311,6 +424,7 @@ export class TransactionService {
             console.error("Error adding transaction:", error);
             throw error;
         }
+        resetAllCaches();
         return data;
     }
 
@@ -328,6 +442,7 @@ export class TransactionService {
         if (payload.date.length === 10) payload.date += 'T12:00:00Z';
         const { data, error } = await supabase.rpc('edit_transaction_series', { p_id: id, p_transaction: payload });
         if (error) throw error;
+        resetAllCaches();
         return data;
     }
 
@@ -365,6 +480,7 @@ export class TransactionService {
             console.error("Error deleting transaction:", error);
             throw error;
         }
+        resetAllCaches();
         return true;
     }
 
@@ -384,6 +500,7 @@ export class TransactionService {
             console.error("Error deleting transactions:", error);
             throw error;
         }
+        resetAllCaches();
         return true;
     }
 
@@ -446,7 +563,9 @@ export class TransactionService {
             totalUpserted += (data ? data.length : chunk.length);
         }
 
+        resetAllCaches();
         return totalUpserted;
     }
-
 }
+
+const ORIGINAL_GET_TRANSACTIONS = TransactionService.getTransactions;

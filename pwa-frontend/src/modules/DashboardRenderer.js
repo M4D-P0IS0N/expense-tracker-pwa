@@ -6,23 +6,22 @@ import {
   normalizeCategory,
   normalizeSubcategory,
 } from '../utils/categoryUtils.js';
+import {
+  addUtcMonthsToParts,
+  formatAbsoluteCurrencyBRL,
+  formatDateBR,
+  parseUtcDateParts,
+} from '../utils/dateUtils.js';
 
 let currentCategoryViewMode = 'categories';
 const expandedCategories = new Set();
 
 function formatAbsoluteCurrency(value) {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Math.abs(value));
+  return formatAbsoluteCurrencyBRL(value);
 }
 
-
-
 function formatTooltipDate(dateString) {
-  if (!dateString) return '--/--/----';
-
-  const transactionDate = new Date(`${dateString}T00:00:00`);
-  if (Number.isNaN(transactionDate.getTime())) return '--/--/----';
-
-  return transactionDate.toLocaleDateString('pt-BR');
+  return formatDateBR(dateString, '--/--/----');
 }
 
 function buildCategoryTooltipMarkup(categoryTransactions, isSplitByTwoEnabled) {
@@ -358,7 +357,7 @@ function renderCreditCardBreakdown({ dashCreditCards, expenses, totalExpense, is
   });
 }
 
-function renderFutureExpenses({ dashFutureExpenses, expenses, totalExpense, isSplitByTwoEnabled }) {
+function renderFutureExpenses({ dashFutureExpenses, expenses, totalExpense, isSplitByTwoEnabled, selectedMonth, selectedYear }) {
   const monthNames = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
   const futureMonthsMap = {};
 
@@ -366,16 +365,19 @@ function renderFutureExpenses({ dashFutureExpenses, expenses, totalExpense, isSp
     .filter((transaction) => transaction.total_installments > 1 && transaction.installment_number < transaction.total_installments)
     .forEach((transaction) => {
       const remainingInstallments = transaction.total_installments - transaction.installment_number;
-      const transactionDate = new Date(transaction.date);
+      const baseParts = parseUtcDateParts(transaction.date) || {
+        year: selectedYear || new Date().getUTCFullYear(),
+        month: selectedMonth || (new Date().getUTCMonth() + 1),
+        day: 1,
+      };
 
       for (let index = 1; index <= remainingInstallments; index += 1) {
-        const futureMonth = transactionDate.getMonth() + index;
-        const futureYear = transactionDate.getFullYear() + Math.floor(futureMonth / 12);
-        const normalizedMonth = futureMonth % 12;
-        const lookupKey = `${futureYear}-${String(normalizedMonth).padStart(2, '0')}`;
+        const target = addUtcMonthsToParts(baseParts, index);
+        const normalizedMonth = target.month - 1;
+        const lookupKey = `${target.year}-${String(normalizedMonth).padStart(2, '0')}`;
 
         if (!futureMonthsMap[lookupKey]) {
-          futureMonthsMap[lookupKey] = { year: futureYear, month: normalizedMonth, total: 0 };
+          futureMonthsMap[lookupKey] = { year: target.year, month: normalizedMonth, total: 0 };
         }
         futureMonthsMap[lookupKey].total += getEffectiveTransactionAmount(transaction, isSplitByTwoEnabled);
       }
@@ -384,6 +386,21 @@ function renderFutureExpenses({ dashFutureExpenses, expenses, totalExpense, isSp
   const recurringTotal = expenses
     .filter((transaction) => transaction.is_recurring)
     .reduce((sum, transaction) => sum + getEffectiveTransactionAmount(transaction, isSplitByTwoEnabled), 0);
+
+  // If there are recurring fixed expenses even without active installments, project the next 6 months
+  if (Object.keys(futureMonthsMap).length === 0 && recurringTotal > 0) {
+    const anchorParts = {
+      year: selectedYear || new Date().getUTCFullYear(),
+      month: selectedMonth || (new Date().getUTCMonth() + 1),
+      day: 1,
+    };
+    for (let index = 1; index <= 6; index += 1) {
+      const target = addUtcMonthsToParts(anchorParts, index);
+      const normalizedMonth = target.month - 1;
+      const lookupKey = `${target.year}-${String(normalizedMonth).padStart(2, '0')}`;
+      futureMonthsMap[lookupKey] = { year: target.year, month: normalizedMonth, total: 0 };
+    }
+  }
 
   const sortedFutureMonths = Object.values(futureMonthsMap).sort((monthA, monthB) => (
     monthA.year === monthB.year ? monthA.month - monthB.month : monthA.year - monthB.year
@@ -394,7 +411,7 @@ function renderFutureExpenses({ dashFutureExpenses, expenses, totalExpense, isSp
 
   dashFutureExpenses.innerHTML = '';
   if (sortedFutureMonths.length === 0) {
-    dashFutureExpenses.innerHTML = '<div class="text-center text-slate-500 text-xs py-4">Nenhuma parcela ativa encontrada.</div>';
+    dashFutureExpenses.innerHTML = '<div class="text-center text-slate-500 text-xs py-4">Nenhuma parcela ou recorrência ativa encontrada.</div>';
     return;
   }
 
@@ -670,9 +687,14 @@ export async function renderDashboardSection({
   filterMonthEl,
   filterYearEl,
   isSplitByTwoEnabled,
+  isCancelled,
   getElementById,
   onNetWorthCalculated,
 }) {
+  const checkCancelled = () => typeof isCancelled === 'function' && isCancelled();
+  const selectedMonth = parseInt(filterMonthEl.value, 10);
+  const selectedYear = parseInt(filterYearEl.value, 10);
+
   const expenses = transactions.filter((transaction) => transaction.type === 'Expense');
   const totalExpense = expenses.reduce((sum, transaction) => sum + getEffectiveTransactionAmount(transaction, isSplitByTwoEnabled), 0);
   const income = transactions
@@ -690,10 +712,9 @@ export async function renderDashboardSection({
     expenses,
     totalExpense,
     isSplitByTwoEnabled,
+    selectedMonth,
+    selectedYear,
   });
-
-  const selectedMonth = parseInt(filterMonthEl.value, 10);
-  const selectedYear = parseInt(filterYearEl.value, 10);
 
   renderForecastSection({
     dashForecast,
@@ -704,10 +725,16 @@ export async function renderDashboardSection({
     selectedYear,
   });
 
-  await renderInsights({ dashInsights, transactions, totalExpense, income, selectedMonth, selectedYear, isSplitByTwoEnabled, transactionService });
-
+  renderSavingsGoals();
   dashNetworth.textContent = 'Calculando...';
-  const netWorth = await transactionService.getNetWorth(selectedYear, selectedMonth, isSplitByTwoEnabled);
+
+  const [, netWorth] = await Promise.all([
+    renderInsights({ dashInsights, transactions, totalExpense, income, selectedMonth, selectedYear, isSplitByTwoEnabled, transactionService }),
+    transactionService.getNetWorth(selectedYear, selectedMonth, isSplitByTwoEnabled),
+  ]);
+
+  if (checkCancelled()) return;
+
   if (typeof onNetWorthCalculated === 'function') {
     onNetWorthCalculated(netWorth);
   }
@@ -722,6 +749,4 @@ export async function renderDashboardSection({
     dashNetworthTrend.textContent = '📉 Saldos Negativos';
     dashNetworthTrend.classList.replace('text-accent-green', 'text-accent-red');
   }
-
-  renderSavingsGoals();
 }

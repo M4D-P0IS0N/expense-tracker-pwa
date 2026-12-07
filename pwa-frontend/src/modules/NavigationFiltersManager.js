@@ -21,21 +21,30 @@ export function initNavigationFilters({
   setCurrentTab,
   setSplitByTwoEnabled,
 }) {
+  let splitSyncSeq = 0;
+
   async function syncSplitByTwoState(fetchCloud = true) {
     if (!elements.filterSplitByTwoEl) return;
     const year = parseInt(elements.filterYearEl.value, 10);
     const month = parseInt(elements.filterMonthEl.value, 10);
     if (!year || !month) return;
 
-    // 1. Estado imediato via cache local
+    const currentSeq = ++splitSyncSeq;
+
+    // 1. Estado imediato (0ms) via cache local para não travar a troca de mês
     const cachedEnabled = monthPreferencesService.getSplitByTwoFromCache(year, month);
     elements.filterSplitByTwoEl.checked = cachedEnabled;
     setSplitByTwoEnabled(cachedEnabled);
 
-    // 2. Sincronização assíncrona em nuvem com Supabase
+    // 2. Sincronização assíncrona não-bloqueante com descarte de respostas antigas
     if (fetchCloud && typeof monthPreferencesService.getSplitByTwo === 'function') {
       try {
         const cloudEnabled = await monthPreferencesService.getSplitByTwo(year, month);
+        if (currentSeq !== splitSyncSeq) return;
+        const activeYear = parseInt(elements.filterYearEl.value, 10);
+        const activeMonth = parseInt(elements.filterMonthEl.value, 10);
+        if (activeYear !== year || activeMonth !== month) return;
+
         if (cloudEnabled !== cachedEnabled) {
           elements.filterSplitByTwoEl.checked = cloudEnabled;
           setSplitByTwoEnabled(cloudEnabled);
@@ -48,6 +57,12 @@ export function initNavigationFilters({
         console.warn('Erro ao sincronizar Dividir por 2 da nuvem:', err);
       }
     }
+  }
+
+  function handlePeriodChange() {
+    // Aplica preferência em cache instantaneamente e dispara o carregamento de transações em paralelo
+    syncSplitByTwoState(true);
+    loadData();
   }
 
   async function initTemporalNav() {
@@ -69,13 +84,15 @@ export function initNavigationFilters({
 
     elements.filterMonthEl.value = (currentDate.getMonth() + 1).toString();
     elements.filterYearEl.value = currentDate.getFullYear().toString();
-    await syncSplitByTwoState(true);
 
-    elements.filterMonthEl.addEventListener('change', async () => {
-      await syncSplitByTwoState(true);
-      loadData();
+    // Aplica cache imediato e carrega transações + sincronizações iniciais em paralelo
+    syncSplitByTwoState(false);
+
+    elements.filterMonthEl.addEventListener('change', () => {
+      handlePeriodChange();
     });
-    elements.filterYearEl.addEventListener('change', async () => {
+
+    elements.filterYearEl.addEventListener('change', () => {
       if (elements.filterYearEl.value === '__add_year__') {
         const newYearString = prompt('Digite o ano que deseja adicionar (ex: 2030):');
         if (newYearString) {
@@ -89,8 +106,7 @@ export function initNavigationFilters({
               elements.filterYearEl.insertBefore(newOptionElement, addYearOption);
             }
             elements.filterYearEl.value = String(newYear);
-            await syncSplitByTwoState(true);
-            loadData();
+            handlePeriodChange();
           } else {
             showNotification('Ano inválido. Use entre 2020 e 2050.', 'error');
             elements.filterYearEl.value = currentDate.getFullYear().toString();
@@ -99,14 +115,18 @@ export function initNavigationFilters({
           elements.filterYearEl.value = currentDate.getFullYear().toString();
         }
       } else {
-        await syncSplitByTwoState(true);
-        loadData();
+        handlePeriodChange();
       }
     });
 
-    await gamificationService.syncWithDatabase(transactionService);
     gamificationService.trackDailyLogin();
-    await loadData();
+    await Promise.all([
+      loadData(),
+      syncSplitByTwoState(true),
+      gamificationService.syncWithDatabase(transactionService).catch((err) => {
+        console.warn('Falha ao sincronizar progresso RPG em segundo plano:', err);
+      }),
+    ]);
   }
 
   function initFilters() {
@@ -124,7 +144,7 @@ export function initNavigationFilters({
 
       searchTimeout = setTimeout(() => {
         loadData();
-      }, 400);
+      }, 300);
     });
 
     elements.filterCardEl.addEventListener('change', (event) => {
@@ -146,13 +166,15 @@ export function initNavigationFilters({
         const month = parseInt(elements.filterMonthEl.value, 10);
         const isChecked = event.target.checked;
 
+        ++splitSyncSeq;
         setSplitByTwoEnabled(isChecked);
-        await monthPreferencesService.setSplitByTwo(year, month, isChecked);
+        const savePromise = monthPreferencesService.setSplitByTwo(year, month, isChecked);
 
         updateUI();
         if (getCurrentTab() === 'Dashboard') {
           renderDashboard();
         }
+        await savePromise;
       });
     }
 

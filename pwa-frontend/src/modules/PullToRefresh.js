@@ -1,8 +1,7 @@
-// --- Pull-to-Refresh (iOS PWA) ---
-// Handles the pull-to-refresh gesture for mobile PWA experience.
-// No external dependencies — only uses DOM elements from the PTR indicator.
+// --- Pull-to-Refresh (iOS & Mobile PWA) ---
+// Performs a fast in-app cloud refresh without full-page white flash when onRefresh is provided.
 
-export function initPullToRefresh() {
+export function initPullToRefresh({ onRefresh } = {}) {
     let pStart = { y: 0 };
     let pCurrent = { y: 0 };
     const ptrContainer = document.getElementById('ptr-indicator');
@@ -11,41 +10,50 @@ export function initPullToRefresh() {
     const MAX_PULL = 150;
     const TRIGGER_PULL = 80;
     let isPulling = false;
+    let isRefreshing = false;
 
     if (!ptrContainer || !ptrIcon || !ptrText) return;
 
+    function resetIndicator() {
+        ptrContainer.style.transition = 'transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease';
+        ptrContainer.style.transform = 'translateY(-150px)';
+        ptrContainer.classList.add('opacity-0');
+        setTimeout(() => {
+            ptrIcon.classList.remove('animate-spin');
+            ptrIcon.textContent = 'arrow_downward';
+            ptrContainer.classList.add('-translate-y-full');
+        }, 350);
+    }
+
     document.addEventListener('touchstart', (e) => {
-        // Use scrollY or scrollTop to be extremely safe about position 0
+        if (isRefreshing) return;
         const scrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
 
         if (scrollTop <= 5) {
             pStart.y = e.touches[0].clientY;
+            pCurrent.y = pStart.y;
             isPulling = true;
             ptrContainer.style.transition = 'none';
         }
     }, { passive: true });
 
     document.addEventListener('touchmove', (e) => {
-        if (!isPulling) return;
+        if (!isPulling || isRefreshing) return;
         pCurrent.y = e.touches[0].clientY;
         const scrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
 
-        let pullDistance = pCurrent.y - pStart.y;
+        const pullDistance = pCurrent.y - pStart.y;
 
-        // Only pull down when at the top
         if (pullDistance > 0 && scrollTop <= 5) {
-            // CRITICAL for iOS Safari: Prevent native bouncing
             if (e.cancelable) {
                 e.preventDefault();
             }
 
             let visualPull = pullDistance * 0.45;
-
-            // Hard cap
             if (visualPull > MAX_PULL) visualPull = MAX_PULL + (visualPull - MAX_PULL) * 0.1;
 
             ptrContainer.style.transform = `translateY(${visualPull}px)`;
-            ptrContainer.classList.remove('opacity-0', '-translate-y-full'); // Unhide fast
+            ptrContainer.classList.remove('opacity-0', '-translate-y-full');
 
             if (visualPull >= TRIGGER_PULL) {
                 ptrIcon.textContent = 'autorenew';
@@ -59,32 +67,37 @@ export function initPullToRefresh() {
         }
     }, { passive: false });
 
-    document.addEventListener('touchend', () => {
-        if (!isPulling) return;
+    document.addEventListener('touchend', async () => {
+        if (!isPulling || isRefreshing) return;
         isPulling = false;
 
         const pullDistance = pCurrent.y - pStart.y;
-        let visualPull = pullDistance * 0.45;
+        const visualPull = pullDistance * 0.45;
         const scrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
 
-        ptrContainer.style.transition = 'transform 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.4s ease';
+        ptrContainer.style.transition = 'transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease';
 
         if (visualPull >= TRIGGER_PULL && scrollTop <= 5) {
             ptrContainer.style.transform = `translateY(${TRIGGER_PULL - 20}px)`;
+            ptrIcon.textContent = 'autorenew';
+            ptrIcon.classList.add('animate-spin');
             ptrText.textContent = 'Atualizando...';
 
-            setTimeout(() => {
-                window.location.reload(true);
-            }, 400);
+            if (typeof onRefresh === 'function') {
+                isRefreshing = true;
+                try {
+                    await onRefresh();
+                } finally {
+                    isRefreshing = false;
+                    resetIndicator();
+                }
+            } else {
+                setTimeout(() => {
+                    window.location.reload();
+                }, 350);
+            }
         } else {
-            // Snap back and hide completely
-            ptrContainer.style.transform = `translateY(-150px)`;
-            ptrContainer.classList.add('opacity-0');
-            setTimeout(() => {
-                ptrIcon.classList.remove('animate-spin');
-                ptrIcon.textContent = 'arrow_downward';
-                ptrContainer.classList.add('-translate-y-full');
-            }, 400);
+            resetIndicator();
         }
     });
 }

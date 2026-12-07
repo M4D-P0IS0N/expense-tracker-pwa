@@ -17,6 +17,7 @@ function localValue(key, raw) {
   if (key === 'baseNetWorth') requireValue(raw.trim() !== '' && Number.isFinite(Number(raw)), key);
   else if (/^(onboardingCompleted|patrimonioCalibrated|splitByTwoEnabled|split_by_two_)/.test(key)) requireValue(['true', 'false'].includes(raw), key);
   else if (key === 'userDisplayName') requireValue(string(raw, 200), key);
+  else if (key === 'expense_tracker_design_theme') requireValue(['default', 'schematic'].includes(raw), key);
   else if (key.endsWith('/budgets')) {
     const value = JSON.parse(raw);
     requireValue(object(value) && Object.values(value).every(n => finite(n) && n >= 0), key);
@@ -39,7 +40,7 @@ function localValue(key, raw) {
         requireValue(Array.isArray(entry) && entry.length <= 1000 && entry.every(item =>
           string(item, 200) || (object(item) && string(item.Id, 200) && string(item.Name, 500)
             && string(item.Description, 2000) && string(item.UnlockedAt, 50))), field);
-      } else if (field === 'usedCategories') requireValue(Array.isArray(entry) && entry.every(item => string(item, 200)), field);
+      } else if (['usedCategories', 'evaluatedClosedMonths'].includes(field)) requireValue(Array.isArray(entry) && entry.every(item => string(item, 200)), field);
       else if (['EvolutionStage', 'AvatarGender', 'lastLoginDate', 'firstLoginDate', 'lastUpdated', 'LastUpdated'].includes(field)) requireValue(entry === null || string(entry, 100), field);
       else requireValue(finite(entry) && entry >= 0 && entry <= 1e12, field);
     }

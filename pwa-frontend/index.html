@@ -59,6 +59,12 @@
       }
     }
 
+    @media (prefers-reduced-motion: reduce) {
+      .neural-bg::before {
+        animation: none !important;
+      }
+    }
+
     /* Glassmorphism Utilities — optimized for scroll performance */
     .glass-card {
       background: rgba(30, 41, 59, 0.85);
@@ -822,11 +828,11 @@
             <span class="text-white font-medium">Editar Transação</span>
           </button>
 
-          <!-- Trash Button -->
+          <!-- Delete Button -->
           <button id="ctx-delete-btn"
             class="flex items-center gap-3 w-full p-4 rounded-xl hover:bg-red-500/10 text-left transition text-red-400 group">
             <span class="material-symbols-outlined group-hover:text-red-300">delete</span>
-            <span class="font-medium group-hover:text-red-300">Mover para Lixeira</span>
+            <span class="font-medium group-hover:text-red-300">Excluir Transação</span>
           </button>
         </div>
 

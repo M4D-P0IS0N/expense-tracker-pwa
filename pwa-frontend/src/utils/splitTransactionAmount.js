@@ -1,4 +1,5 @@
-import { accountStorage } from '../services/accountStorage.js';
+import { accountStorage, getStorageAccount } from '../services/accountStorage.js';
+
 export function getSplitByTwoStorageKey(year, month, userId = null) {
   const parsedMonth = parseInt(month, 10).toString();
   if (userId) {
@@ -8,12 +9,11 @@ export function getSplitByTwoStorageKey(year, month, userId = null) {
 }
 
 function isSplitByTwoActiveInStorage(dateStr) {
-  if (typeof localStorage === 'undefined') return null;
+  if (typeof localStorage === 'undefined' || !getStorageAccount()) return null;
 
   const txYear = dateStr.substring(0, 4);
   const txMonth = parseInt(dateStr.substring(5, 7), 10).toString();
   return accountStorage.getItem('split_by_two_' + txYear + '_' + txMonth) === 'true';
-
 }
 
 export function shouldApplySplitByTwo(transaction, isSplitByTwoEnabled) {

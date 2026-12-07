@@ -35,6 +35,9 @@ const CATEGORY_ALIASES = {
 // Regex matching unicode emojis using ES2018 Unicode Property Escapes and variation selectors
 const EMOJI_REGEX = /(?:[\u{FE00}-\u{FE0F}\u{200D}]|\p{Extended_Pictographic}|\p{Emoji_Component}|\p{Emoji_Presentation}|\p{Emoji})+/gu;
 
+const NORMALIZED_CATEGORY_CACHE = new Map();
+const MAX_CATEGORY_CACHE_SIZE = 256;
+
 /**
  * Normalizes any category string into clean name, fixed emoji, and standard full label.
  * @param {string} rawCategory - e.g. "Comida 🍕", "Comida 🍔", "🍕 Comida", "Comida", "Food", "General", "🆙 Bem estar/Casa"
@@ -44,6 +47,11 @@ const EMOJI_REGEX = /(?:[\u{FE00}-\u{FE0F}\u{200D}]|\p{Extended_Pictographic}|\p
 export function normalizeCategory(rawCategory, overrideEmoji = null) {
   if (!rawCategory || typeof rawCategory !== 'string') {
     return { name: 'Geral', emoji: '🏷️', full: '🏷️ Geral' };
+  }
+
+  if (!overrideEmoji) {
+    const cached = NORMALIZED_CATEGORY_CACHE.get(rawCategory);
+    if (cached) return cached;
   }
 
   // 1. Extract emoji attached to the raw category if present
@@ -74,7 +82,16 @@ export function normalizeCategory(rawCategory, overrideEmoji = null) {
   }
 
   const full = `${finalEmoji} ${cleanName}`;
-  return { name: cleanName, emoji: finalEmoji, full };
+  const result = { name: cleanName, emoji: finalEmoji, full };
+
+  if (!overrideEmoji) {
+    if (NORMALIZED_CATEGORY_CACHE.size >= MAX_CATEGORY_CACHE_SIZE) {
+      NORMALIZED_CATEGORY_CACHE.clear();
+    }
+    NORMALIZED_CATEGORY_CACHE.set(rawCategory, result);
+  }
+
+  return result;
 }
 
 /**

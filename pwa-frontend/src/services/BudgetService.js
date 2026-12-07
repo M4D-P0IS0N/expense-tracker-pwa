@@ -1,10 +1,29 @@
-import { accountStorage } from './accountStorage.js';
+import { accountStorage, getStorageAccount } from './accountStorage.js';
+
+let cachedAccount = undefined;
+let cachedRawString = undefined;
+let cachedBudgetsMap = {};
+
 export class BudgetService {
     static storageKey = '@appdecustos/budgets';
 
     static getBudgets() {
-        const data = accountStorage.getItem(this.storageKey);
-        return data ? JSON.parse(data) : {};
+        const currentAccount = getStorageAccount();
+        const raw = accountStorage.getItem(this.storageKey);
+
+        if (currentAccount === cachedAccount && raw === cachedRawString) {
+            return cachedBudgetsMap;
+        }
+
+        cachedAccount = currentAccount;
+        cachedRawString = raw;
+        try {
+            const parsed = raw ? JSON.parse(raw) : {};
+            cachedBudgetsMap = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        } catch {
+            cachedBudgetsMap = {};
+        }
+        return cachedBudgetsMap;
     }
 
     static getBudget(category) {
@@ -13,12 +32,16 @@ export class BudgetService {
     }
 
     static setBudget(category, amount) {
-        const budgets = this.getBudgets();
+        const budgets = { ...this.getBudgets() };
         if (amount <= 0) {
             delete budgets[category];
         } else {
             budgets[category] = amount;
         }
-        accountStorage.setItem(this.storageKey, JSON.stringify(budgets));
+        const serialized = JSON.stringify(budgets);
+        accountStorage.setItem(this.storageKey, serialized);
+        cachedAccount = getStorageAccount();
+        cachedRawString = serialized;
+        cachedBudgetsMap = budgets;
     }
 }
