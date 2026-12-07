@@ -2,6 +2,7 @@ import { getEffectiveTransactionAmount } from './splitTransactionAmount.js';
 
 export const FIXED_CATEGORY_EMOJIS = {
   'Aleatoriedades': '🪤',
+  'Assinaturas': '🎞️',
   'Bem estar/Casa': '🆙',
   'Carro': '🚗',
   'Comida': '🍕',
@@ -15,7 +16,6 @@ export const FIXED_CATEGORY_EMOJIS = {
   'Peçanha': '🐶',
   'Presente': '🎁',
   'Salário': '💰',
-  'Streaming': '🎞️',
   'Geral': '🏷️',
 };
 
@@ -29,6 +29,7 @@ const CATEGORY_ALIASES = {
   'Salary': 'Salário',
   'Saúde': 'Médico',
   'Wellbeing': 'Bem estar/Casa',
+  'Streaming': 'Assinaturas',
 };
 
 // Regex matching unicode emojis using ES2018 Unicode Property Escapes and variation selectors

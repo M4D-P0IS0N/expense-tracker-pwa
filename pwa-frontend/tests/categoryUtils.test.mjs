@@ -45,6 +45,7 @@ describe("Category Utils Normalization", () => {
   it("should normalize all 15 fixed categories correctly", () => {
     const testCases = [
       { input: "Aleatoriedades", expectedEmoji: "🪤" },
+      { input: "Assinaturas", expectedEmoji: "🎞️" },
       { input: "Bem estar/Casa", expectedEmoji: "🆙" },
       { input: "Carro", expectedEmoji: "🚗" },
       { input: "Comida", expectedEmoji: "🍕" },
@@ -58,7 +59,6 @@ describe("Category Utils Normalization", () => {
       { input: "Peçanha", expectedEmoji: "🐶" },
       { input: "Presente", expectedEmoji: "🎁" },
       { input: "Salário", expectedEmoji: "💰" },
-      { input: "Streaming", expectedEmoji: "🎞️" },
     ];
 
     testCases.forEach(({ input, expectedEmoji }) => {
@@ -75,6 +75,8 @@ describe("Category Utils Normalization", () => {
     assert.strictEqual(normalizeCategory("Home").name, "Contas de casa");
     assert.strictEqual(normalizeCategory("Transport").name, "Carro");
     assert.strictEqual(normalizeCategory("General").name, "Geral");
+    assert.strictEqual(normalizeCategory("Streaming").name, "Assinaturas");
+    assert.strictEqual(normalizeCategory("🎞️ Streaming").full, "🎞️ Assinaturas");
   });
 
   it("should preserve custom emoji for unknown category", () => {
