@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { exportRetrospectivePdfReport } from '../src/modules/RetrospectivePdfGenerator.js';
+import {
+  exportRetrospectivePdfReport,
+  buildRetrospectiveAnalytics,
+  buildRetrospectivePdfHtml,
+} from '../src/modules/RetrospectivePdfGenerator.js';
 import { initExportManager } from '../src/modules/ExportManager.js';
 
 function setup(t) {
@@ -149,4 +153,56 @@ test('the export button awards XP only after opening the generated report', asyn
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(rewarded, 1, 'blocked exports do not award XP');
   assert.equal(avatarUpdates, 1);
+});
+
+test('buildRetrospectiveAnalytics computes cumulative balance, streaks, MoM deltas, modalities and escapes HTML', t => {
+  const fixture = setup(t);
+  const malicious = '<img src=x onerror=alert(1)>';
+  const sampleTxs = [
+    { date: '2025-01-10', description: 'Salário Jan', type: 'Income', amount: 5000, category: '💰 Salário' },
+    { date: '2025-01-15', description: 'Aluguel Jan', type: 'Expense', amount: 2000, category: '🏠 Contas de casa', subcategory: 'Aluguel', is_recurring: true },
+    { date: '2025-02-10', description: 'Salário Fev', type: 'Income', amount: 5000, category: '💰 Salário' },
+    { date: '2025-02-18', description: malicious, type: 'Expense', amount: 3000, category: '💻 Eletrônicos', subcategory: malicious, credit_card_name: 'Nubank', installment_number: 1, total_installments: 3 },
+    { date: '2025-03-10', description: 'Salário Mar', type: 'Income', amount: 2000, category: '💰 Salário' },
+    { date: '2025-03-20', description: 'Viagem', type: 'Expense', amount: 3500, category: '🚗 Carro', credit_card_name: 'Nubank' },
+  ];
+
+  const analytics = buildRetrospectiveAnalytics({
+    allTransactions: sampleTxs,
+    selectedYear: 2025,
+    isSplitByTwoEnabled: false,
+    now: new Date('2026-07-15T12:00:00Z'),
+  });
+
+  // Past year analyzes all 12 months
+  assert.equal(analytics.targetYear, 2025);
+  assert.equal(analytics.endMonthNumber, 12);
+  assert.equal(analytics.totalYearIncome, 12000);
+  assert.equal(analytics.totalYearExpense, 8500);
+  assert.equal(analytics.totalYearBalance, 3500);
+  assert.equal(analytics.activeMonthsCount, 3);
+  assert.equal(analytics.surplusMonthsCount, 2);
+  assert.equal(analytics.deficitMonthsCount, 1);
+  assert.equal(analytics.maxSurplusStreak, 2);
+
+  // Cumulative balance progression: Jan +3000, Feb +5000, Mar +3500
+  assert.equal(analytics.monthlyStats[0].cumulativeBalance, 3000);
+  assert.equal(analytics.monthlyStats[1].cumulativeBalance, 5000);
+  assert.equal(analytics.monthlyStats[2].cumulativeBalance, 3500);
+  // Feb MoM expense variation vs Jan: (3000 - 2000) / 2000 = +50%
+  assert.equal(analytics.monthlyStats[1].expenseMoMPct, 50);
+
+  // Modalities: 2000 recurring, 3000 installment, 3500 variable
+  assert.equal(analytics.recurringExpense, 2000);
+  assert.equal(analytics.installmentExpense, 3000);
+  assert.equal(analytics.variableExpense, 3500);
+  assert.equal(analytics.cardsBreakdown[0].name, 'Nubank');
+  assert.equal(analytics.cardsBreakdown[0].amount, 6500);
+
+  const html = buildRetrospectivePdfHtml(analytics);
+  assert.match(html, /Retrospectiva Financeira 2025/);
+  assert.match(html, /Curva de Resultado Líquido Acumulado/);
+  assert.match(html, /Raio-X por Modalidade de Despesa/);
+  assert.equal(html.includes('<img src=x onerror=alert(1)>'), false);
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
 });

@@ -400,6 +400,8 @@ initExportManager({
   getTransactions: () => transactions,
   TransactionService,
   SubcategoryService,
+  BudgetService,
+  NotebookService,
   gamificationService: GamificationService,
   updateAvatarUI: () => updateAvatarUI && updateAvatarUI(),
   supabase,

@@ -7,7 +7,9 @@ import { accountStorage, assertStorageAccount, getStorageAccount } from '../serv
 // Handles CSV, PDF, JSON Export, Retrospective Report, and Full Backup Restoration.
 
 import { exportRetrospectivePdfReport } from "./RetrospectivePdfGenerator.js";
-import { getEffectiveTransactionAmount, shouldApplySplitByTwo, shouldIgnoreThirdParty } from "../utils/splitTransactionAmount.js";
+import { exportMonthlyPdfReport } from "./MonthlyPdfGenerator.js";
+import { BudgetService as DefaultBudgetService } from "../services/BudgetService.js";
+import { NotebookService as DefaultNotebookService } from "../services/NotebookService.js";
 import { normalizeCategory, normalizeSubcategory } from "../utils/categoryUtils.js";
 
 export function initExportManager(options) {
@@ -22,6 +24,8 @@ export function initExportManager(options) {
         getTransactions,
         TransactionService,
         SubcategoryService,
+        BudgetService = DefaultBudgetService,
+        NotebookService = DefaultNotebookService,
         gamificationService,
         updateAvatarUI,
         supabase,
@@ -56,174 +60,20 @@ export function initExportManager(options) {
     if (exportPdfBtn) {
         exportPdfBtn.addEventListener("click", () => {
             const transactions = getTransactions ? getTransactions() : [];
-            if (!transactions || transactions.length === 0) {
-                if (showNotification) showNotification("Nenhuma transação carregada para exportar.", "warning");
-                else alert("Nenhuma transação carregada para exportar.");
-                return;
-            }
-
             const isSplitByTwo = typeof getIsSplitByTwoEnabled === "function" ? getIsSplitByTwoEnabled() : Boolean(isSplitByTwoEnabled);
-
             const month = document.getElementById("filter-month") ? document.getElementById("filter-month").value : "01";
             const year = document.getElementById("filter-year") ? document.getElementById("filter-year").value : new Date().getFullYear();
 
-            let totalIncome = 0;
-            let totalExpense = 0;
-            const expensesByCategory = {};
-            const expensesByCard = {};
-
-            const rowsHtml = transactions.map(t => {
-                const effectiveAmount = getEffectiveTransactionAmount(t, isSplitByTwo);
-                const isHalved = shouldApplySplitByTwo(t, isSplitByTwo);
-                const isIgnoredThirdParty = shouldIgnoreThirdParty(t, isSplitByTwo);
-
-                let displayAmount = t.amount;
-                let splitTag = "";
-
-                if (isIgnoredThirdParty) {
-                    splitTag = ' <span style="font-size:10px; color:#d97706; font-weight:600;">(Terceiro/Isento)</span>';
-                } else if (isHalved) {
-                    displayAmount = effectiveAmount;
-                    splitTag = ' <span style="font-size:10px; color:#2563eb; font-weight:600;">(1/2)</span>';
-                }
-
-                if (t.type === "Income") {
-                    totalIncome += effectiveAmount;
-                } else {
-                    totalExpense += effectiveAmount;
-                    const normalized = normalizeCategory(t.category);
-                    const catName = normalized.name;
-                    expensesByCategory[catName] = (expensesByCategory[catName] || 0) + effectiveAmount;
-
-                    const cardName = t.credit_card_name || "Sem Cartão";
-                    expensesByCard[cardName] = (expensesByCard[cardName] || 0) + effectiveAmount;
-                }
-
-                const d = new Date(t.date);
-                const dateStr = !isNaN(d.getTime()) ? d.toLocaleDateString("pt-BR") : t.date;
-                const formattedVal = "R$ " + Number(displayAmount).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                const typeColor = t.type === "Income" ? "#16a34a" : "#dc2626";
-
-                let details = "";
-                if (t.credit_card_name) details += "💳 " + t.credit_card_name + " ";
-                if (t.total_installments > 1) details += "🔢 Parcela " + t.installment_number + "/" + t.total_installments + " ";
-                if (t.is_recurring) details += "🔁 Recorrente ";
-
-                const normalizedSub = normalizeSubcategory(t.subcategory);
-                const categoryDisplay = (t.category || "Geral") + (normalizedSub ? (" › " + normalizedSub) : "");
-
-                return '<tr>' +
-          '<td style="white-space:nowrap;">' + escapeHtml(dateStr) + '</td>' +
-          '<td style="color:' + typeColor + '; font-weight:600;">' + (t.type === "Income" ? "Receita" : "Despesa") + '</td>' +
-          '<td>' + escapeHtml(t.description) + '</td>' +
-          '<td>' + escapeHtml(categoryDisplay) + '</td>' +
-          '<td style="font-weight:600; text-align:right; white-space:nowrap;">' + formattedVal + splitTag + '</td>' +
-          '<td style="font-size:11px; color:#666;">' + escapeHtml(details) + '</td>' +
-        '</tr>';
-            }).join("");
-
-            const balance = totalIncome - totalExpense;
-            const formatCur = (val) => "R$ " + Number(val).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            const hasExpenses = totalExpense > 0;
-
-            const PALETTE = [
-                "#3b82f6", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6",
-                "#ec4899", "#06b6d4", "#14b8a6", "#f97316", "#6366f1",
-                "#84cc16", "#eab308", "#a855f7", "#d946ef", "#64748b"
-            ];
-
-            function renderDoughnutToDataUrl(labels, values) {
-                const total = values.reduce((sum, current) => sum + current, 0);
-                if (total <= 0) return "";
-
-                const canvas = document.createElement("canvas");
-                const canvasWidth = 380;
-                const canvasHeight = Math.max(220, labels.length * 20 + 40);
-                canvas.width = canvasWidth;
-                canvas.height = canvasHeight;
-                const ctx = canvas.getContext("2d");
-
-                ctx.fillStyle = "#fafafa";
-                ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-
-                const chartCenterX = 90;
-                const chartCenterY = 110;
-                const outerRadius = 75;
-                const innerRadius = 45;
-
-                let currentAngle = -Math.PI / 2;
-
-                values.forEach((value, index) => {
-                    const sliceAngle = (value / total) * 2 * Math.PI;
-                    ctx.beginPath();
-                    ctx.arc(chartCenterX, chartCenterY, outerRadius, currentAngle, currentAngle + sliceAngle);
-                    ctx.arc(chartCenterX, chartCenterY, innerRadius, currentAngle + sliceAngle, currentAngle, true);
-                    ctx.closePath();
-                    ctx.fillStyle = PALETTE[index % PALETTE.length];
-                    ctx.fill();
-                    currentAngle += sliceAngle;
-                });
-
-                const legendLeftPadding = 185;
-                let legendTopOffset = 20;
-                ctx.font = "11px Segoe UI, sans-serif";
-                ctx.textAlign = "left";
-
-                labels.forEach((label, index) => {
-                    const value = values[index];
-                    const percentage = ((value / total) * 100).toFixed(1);
-                    const formattedValue = "R$ " + Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                    const itemY = legendTopOffset + (index * 20);
-
-                    ctx.fillStyle = PALETTE[index % PALETTE.length];
-                    ctx.fillRect(legendLeftPadding, itemY, 10, 10);
-
-                    ctx.fillStyle = "#333333";
-                    ctx.fillText(label + " (" + percentage + "%) - " + formattedValue, legendLeftPadding + 18, itemY + 9);
-                });
-
-                return canvas.toDataURL("image/png");
-            }
-
-            let categoryChartDataUrl = "";
-            let cardChartDataUrl = "";
-
-            function sortedEntriesDescending(dataObject) {
-                const sortedPairs = Object.entries(dataObject).sort((a, b) => b[1] - a[1]);
-                return { labels: sortedPairs.map(p => p[0]), values: sortedPairs.map(p => p[1]) };
-            }
-
-            if (hasExpenses) {
-                const sortedCategoryData = sortedEntriesDescending(expensesByCategory);
-                categoryChartDataUrl = renderDoughnutToDataUrl(
-                    sortedCategoryData.labels,
-                    sortedCategoryData.values
-                );
-
-                delete expensesByCard["Sem Cartão"];
-
-                if (Object.keys(expensesByCard).length > 0) {
-                    const sortedCardData = sortedEntriesDescending(expensesByCard);
-                    cardChartDataUrl = renderDoughnutToDataUrl(
-                        sortedCardData.labels,
-                        sortedCardData.values
-                    );
-                }
-            }
-
-            const hasCardChartData = cardChartDataUrl !== "";
-
-            const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Relatório - App de Custos</title>' +
-      '<style>body { font-family: "Segoe UI", system-ui, sans-serif; padding: 20px; color: #1a1a2e; } .container { max-width: 850px; margin: 0 auto; padding: 24px; } .summary-cards { display: flex; gap: 16px; margin-bottom: 24px; } .card { border: 1px solid #e0e0e0; padding: 16px; border-radius: 8px; flex: 1; text-align: center; background: #fafafa; } .card h3 { margin: 0 0 8px 0; color: #666; font-size: 14px; } .card p { margin: 0; font-weight: 700; font-size: 22px; } .charts-section { display: flex; gap: 24px; margin: 28px 0; page-break-inside: avoid; } .chart-box { flex: 1; border: 1px solid #e0e0e0; border-radius: 8px; padding: 16px; background: #fafafa; text-align: center; } .chart-box h3 { margin: 0 0 12px 0; font-size: 15px; font-weight: 600; color: #333; } .chart-box img { width: 100%; height: auto; display: block; margin: 0 auto; } table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 13px; } th, td { border: 1px solid #e0e0e0; padding: 8px 10px; text-align: left; } th { background-color: #f5f5f5; font-weight: 600; color: #444; } tr:nth-child(even) { background-color: #fafafa; } @media print { .no-print { display: none; } body { padding: 0; } } </style></head><body onload="window.print()"><div class="container">' +
-      '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;"><h1 style="margin:0; font-size: 24px; color: #1a1a2e;">Relatório: ' + String(month).padStart(2, "0") + '/' + year + '</h1><button class="no-print" onclick="window.print()" style="padding:10px 20px; font-size:14px; cursor:pointer; border:1px solid #ccc; border-radius:6px; background:#f5f5f5;">🖨️ Imprimir / Salvar PDF</button></div>' +
-      '<div class="summary-cards"><div class="card"><h3>Receitas</h3><p style="color:#16a34a;">' + formatCur(totalIncome) + '</p></div><div class="card"><h3>Despesas</h3><p style="color:#dc2626;">' + formatCur(totalExpense) + '</p></div><div class="card"><h3>Balanço</h3><p style="color:' + (balance >= 0 ? "#16a34a" : "#dc2626") + ';">' + formatCur(balance) + '</p></div></div>' +
-      (hasExpenses ? ('<div class="charts-section"><div class="chart-box"><h3>Despesas por Categoria</h3><img src="' + categoryChartDataUrl + '" alt="Gráfico de despesas por categoria"></div>' + (hasCardChartData ? ('<div class="chart-box"><h3>Despesas por Cartão</h3><img src="' + cardChartDataUrl + '" alt="Gráfico de despesas por cartão"></div>') : "") + '</div>') : "") +
-      '<h2 style="font-size: 18px; color: #333; margin-top: 28px;">Transações</h2><table><thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th>Categoria</th><th>Valor</th><th>Detalhes</th></tr></thead><tbody>' + rowsHtml + '</tbody></table><p style="margin-top:40px; font-size:11px; color:#aaa;"><i>Gerado automaticamente por App de Custos PWA</i></p></div></body></html>';
-
-            const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-            const url = URL.createObjectURL(blob);
-            window.open(url, "_blank");
-            notifyExportSuccess();
+            const opened = exportMonthlyPdfReport({
+                transactions,
+                month,
+                year,
+                isSplitByTwoEnabled: isSplitByTwo,
+                budgetService: BudgetService,
+                notebookService: NotebookService,
+                showNotification,
+            });
+            if (opened) notifyExportSuccess();
         });
     }
 
