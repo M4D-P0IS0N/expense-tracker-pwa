@@ -58,22 +58,27 @@ export function initExportManager(options) {
     }
 
     if (exportPdfBtn) {
-        exportPdfBtn.addEventListener("click", () => {
+        exportPdfBtn.addEventListener("click", async () => {
             const transactions = getTransactions ? getTransactions() : [];
             const isSplitByTwo = typeof getIsSplitByTwoEnabled === "function" ? getIsSplitByTwoEnabled() : Boolean(isSplitByTwoEnabled);
             const month = document.getElementById("filter-month") ? document.getElementById("filter-month").value : "01";
             const year = document.getElementById("filter-year") ? document.getElementById("filter-year").value : new Date().getFullYear();
 
-            const opened = exportMonthlyPdfReport({
-                transactions,
-                month,
-                year,
-                isSplitByTwoEnabled: isSplitByTwo,
-                budgetService: BudgetService,
-                notebookService: NotebookService,
-                showNotification,
-            });
-            if (opened) notifyExportSuccess();
+            exportPdfBtn.disabled = true;
+            try {
+                const opened = await exportMonthlyPdfReport({
+                    transactions,
+                    TransactionService,
+                    month,
+                    year,
+                    isSplitByTwoEnabled: isSplitByTwo,
+                    budgetService: BudgetService,
+                    showNotification,
+                });
+                if (opened) notifyExportSuccess();
+            } finally {
+                exportPdfBtn.disabled = false;
+            }
         });
     }
 

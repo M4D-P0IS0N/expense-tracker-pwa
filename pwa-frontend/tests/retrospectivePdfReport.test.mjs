@@ -21,7 +21,19 @@ function setup(t) {
     globalThis.window = previousWindow;
     globalThis.document = previousDocument;
   });
-  const context = new Proxy({}, { get: () => () => {}, set: () => true });
+  const drawnTexts = [];
+  const context = new Proxy({}, {
+    get: (_target, prop) => {
+      if (prop === 'fillText') {
+        return (text, ...rest) => {
+          drawnTexts.push(String(text));
+          return rest;
+        };
+      }
+      return () => {};
+    },
+    set: () => true,
+  });
   t.mock.method(app.window.HTMLCanvasElement.prototype, 'getContext', () => context);
   t.mock.method(app.window.HTMLCanvasElement.prototype, 'toDataURL', () => 'data:image/png;base64,fixture');
   const notifications = [];
@@ -48,7 +60,7 @@ function setup(t) {
     getTransactions: () => transactions,
     showNotification: (message, type) => notifications.push({ message, type }),
   };
-  return { app, report, popup, opened, navigated, blobs, notifications, options,
+  return { app, report, popup, opened, navigated, blobs, notifications, options, drawnTexts,
     get closeCount() { return closeCount; } };
 }
 
@@ -155,16 +167,19 @@ test('the export button awards XP only after opening the generated report', asyn
   assert.equal(avatarUpdates, 1);
 });
 
-test('buildRetrospectiveAnalytics computes cumulative balance, streaks, MoM deltas, modalities and escapes HTML', t => {
+test('buildRetrospectiveAnalytics computes subcategory tickets, annual subcategory evolution, installment vs spot, Y-axis values, removes deprecated labels and escapes HTML', t => {
   const fixture = setup(t);
   const malicious = '<img src=x onerror=alert(1)>';
   const sampleTxs = [
     { date: '2025-01-10', description: 'Salário Jan', type: 'Income', amount: 5000, category: '💰 Salário' },
     { date: '2025-01-15', description: 'Aluguel Jan', type: 'Expense', amount: 2000, category: '🏠 Contas de casa', subcategory: 'Aluguel', is_recurring: true },
+    { date: '2025-01-20', description: 'Uber Jan', type: 'Expense', amount: 100, category: '🚗 Carro', subcategory: 'Aplicativo' },
     { date: '2025-02-10', description: 'Salário Fev', type: 'Income', amount: 5000, category: '💰 Salário' },
     { date: '2025-02-18', description: malicious, type: 'Expense', amount: 3000, category: '💻 Eletrônicos', subcategory: malicious, credit_card_name: 'Nubank', installment_number: 1, total_installments: 3 },
     { date: '2025-03-10', description: 'Salário Mar', type: 'Income', amount: 2000, category: '💰 Salário' },
-    { date: '2025-03-20', description: 'Viagem', type: 'Expense', amount: 3500, category: '🚗 Carro', credit_card_name: 'Nubank' },
+    { date: '2025-03-20', description: 'Revisão', type: 'Expense', amount: 3000, category: '🚗 Carro', subcategory: 'Manutenção', credit_card_name: 'Nubank' },
+    { date: '2025-03-25', description: 'Uber Mar', type: 'Expense', amount: 300, category: '🚗 Carro', subcategory: 'Aplicativo' },
+    { date: '2025-03-28', description: 'Uber Mar 2', type: 'Expense', amount: 100, category: '🚗 Carro', subcategory: 'Aplicativo' },
   ];
 
   const analytics = buildRetrospectiveAnalytics({
@@ -185,24 +200,69 @@ test('buildRetrospectiveAnalytics computes cumulative balance, streaks, MoM delt
   assert.equal(analytics.deficitMonthsCount, 1);
   assert.equal(analytics.maxSurplusStreak, 2);
 
-  // Cumulative balance progression: Jan +3000, Feb +5000, Mar +3500
-  assert.equal(analytics.monthlyStats[0].cumulativeBalance, 3000);
-  assert.equal(analytics.monthlyStats[1].cumulativeBalance, 5000);
+  // Cumulative balance progression: Jan +2900, Feb +4900, Mar +3500
+  assert.equal(analytics.monthlyStats[0].cumulativeBalance, 2900);
+  assert.equal(analytics.monthlyStats[1].cumulativeBalance, 4900);
   assert.equal(analytics.monthlyStats[2].cumulativeBalance, 3500);
-  // Feb MoM expense variation vs Jan: (3000 - 2000) / 2000 = +50%
-  assert.equal(analytics.monthlyStats[1].expenseMoMPct, 50);
 
-  // Modalities: 2000 recurring, 3000 installment, 3500 variable
+  // Installment vs Spot (all expenses are credit card)
+  assert.equal(analytics.installmentTotalExpense, 3000);
+  assert.equal(analytics.spotTotalExpense, 5500);
+  assert.ok(Math.abs(analytics.installmentSharePct + analytics.spotSharePct - 100) < 0.001);
+
+  // Modalities & cards
   assert.equal(analytics.recurringExpense, 2000);
   assert.equal(analytics.installmentExpense, 3000);
   assert.equal(analytics.variableExpense, 3500);
   assert.equal(analytics.cardsBreakdown[0].name, 'Nubank');
-  assert.equal(analytics.cardsBreakdown[0].amount, 6500);
+  assert.equal(analytics.cardsBreakdown[0].amount, 6000);
+
+  // Subcategory ticket average & annual evolution inside Carro
+  // Aplicativo: Jan=100 (1 tx), Mar=400 (2 txs) => total 500, 3 txs => ticket ~166.67, peak Mar (400), trend +300%
+  const carroCat = analytics.enrichedCategories.find(c => c.name === 'Carro');
+  assert.ok(carroCat);
+  const subApp = carroCat.subcategoriesDetailed.find(s => s.name === 'Aplicativo');
+  assert.ok(subApp);
+  assert.equal(subApp.activeCount, 3);
+  assert.ok(Math.abs(subApp.avgTicket - (500 / 3)) < 0.01);
+  assert.equal(subApp.evolution.monthlySeries[0], 100);
+  assert.equal(subApp.evolution.monthlySeries[2], 400);
+  assert.equal(subApp.evolution.peakMonthName, 'Mar');
+  assert.equal(subApp.evolution.peakAmount, 400);
+  assert.equal(subApp.evolution.trendDeltaPct, 300);
 
   const html = buildRetrospectivePdfHtml(analytics);
+
+  // Item 1: Removed tag & launch/active-months subtitle
+  assert.equal(html.includes('Dossiê Anual Consolidado'), false);
+  assert.equal(html.includes('lançamentos analisados'), false);
+  assert.equal(html.includes('meses com movimentação'), false);
+
+  // Item 2: Revised KPI cards & insights (no daily burn, no "% crédito")
+  assert.equal(html.includes('Ritmo Diário'), false);
+  assert.equal(html.includes('Foco Top 3 & Crédito'), false);
+  assert.equal(html.includes('cartões de crédito concentraram'), false);
+  assert.match(html, /Parcelado vs\. À Vista/);
+  assert.match(html, /Concentração Top 3/);
+
+  // Item 3: Monthly evolution bar chart renders R$ currency Y-axis and exact aligned Rec/Desp values
+  assert.ok(fixture.drawnTexts.some(txt => /^R\$ [\d.]+$/.test(txt)), 'Y-axis should draw formatted R$ currency values');
+  assert.ok(fixture.drawnTexts.includes('Rec (R$)'));
+  assert.ok(fixture.drawnTexts.includes('Desp (R$)'));
+  assert.ok(fixture.drawnTexts.includes('5.000'));
+  assert.ok(fixture.drawnTexts.includes('3.400'));
+
+  // Item 4 & 5: Subcategory chart, distribution ranking, per-subcategory ticket, category consumption bar & annual evolution sparkline
   assert.match(html, /Retrospectiva Financeira 2025/);
+  assert.match(html, /Distribuição Anual por Subcategoria/);
+  assert.match(html, /Distribuição das Principais Subcategorias/);
+  assert.match(html, /Consumo da Cat\./);
+  assert.match(html, /Evolução no Ano/);
+  assert.match(html, /<svg[^>]+Evolução mensal ao longo do ano/);
   assert.match(html, /Curva de Resultado Líquido Acumulado/);
-  assert.match(html, /Raio-X por Modalidade de Despesa/);
+  assert.match(html, /Raio-X por Modalidade & Parcelamento/);
+
+  // XSS escaping intact
   assert.equal(html.includes('<img src=x onerror=alert(1)>'), false);
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
 });

@@ -6,6 +6,7 @@ import {
 } from '../utils/splitTransactionAmount.js';
 import {
   buildCategoryBreakdownData,
+  buildSubcategoryRankingData,
   normalizeCategory,
   normalizeSubcategory,
 } from '../utils/categoryUtils.js';
@@ -26,6 +27,11 @@ const CHART_PALETTE = [
   '#8b5cf6', '#ef4444', '#14b8a6', '#f97316', '#64748b',
 ];
 
+const SUB_PALETTE = [
+  '#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899',
+  '#8b5cf6', '#14b8a6', '#f97316', '#64748b',
+];
+
 function formatCurrency(val) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(val) || 0);
 }
@@ -38,6 +44,28 @@ function formatCompactCurrency(val) {
     return `${sign}R$ ${(abs / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}k`;
   }
   return `${sign}R$ ${Math.round(abs).toLocaleString('pt-BR')}`;
+}
+
+function formatCompactAxisNumber(val) {
+  const num = Number(val) || 0;
+  if (num >= 1000) {
+    return `${(num / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}k`;
+  }
+  return Math.round(num).toLocaleString('pt-BR');
+}
+
+function formatAxisCurrency(val) {
+  const num = Number(val) || 0;
+  return `R$ ${Math.round(num).toLocaleString('pt-BR')}`;
+}
+
+function formatTableValueCompact(val) {
+  const num = Number(val) || 0;
+  if (num <= 0) return '—';
+  if (num < 100) {
+    return num.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  }
+  return Math.round(num).toLocaleString('pt-BR');
 }
 
 function formatPct(val, digits = 1) {
@@ -61,13 +89,32 @@ function drawRoundedBar(ctx, x, y, width, height, radius) {
   ctx.fill();
 }
 
+function computeNiceScaleMax(rawMax, steps = 5) {
+  if (!Number.isFinite(rawMax) || rawMax <= 0) return 1000;
+  const padded = rawMax * 1.15;
+  const roughStep = padded / steps;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)));
+  const normalized = roughStep / magnitude;
+  let niceUnit = 1;
+  if (normalized <= 1) niceUnit = 1;
+  else if (normalized <= 2) niceUnit = 2;
+  else if (normalized <= 2.5) niceUnit = 2.5;
+  else if (normalized <= 5) niceUnit = 5;
+  else niceUnit = 10;
+  return niceUnit * magnitude * steps;
+}
+
 /**
- * Renders a 2x-DPI grouped bar chart (Income vs Expense per month) + dashed average expense line.
+ * Renders a 2x-DPI grouped bar chart (Income vs Expense per month) with:
+ * - Nice-step R$ currency values on the Y-axis
+ * - Non-overlapping bar value readouts
+ * - Aligned exact Rec (R$) / Desp (R$) row directly beneath each month column
+ * - Dashed average expense reference line
  */
 function renderMonthlyBarChart(monthlyStats, avgActiveExpense) {
   const dpr = 2;
-  const width = 660;
-  const height = 245;
+  const width = 760;
+  const height = 316;
   const canvas = document.createElement('canvas');
   canvas.width = width * dpr;
   canvas.height = height * dpr;
@@ -78,27 +125,28 @@ function renderMonthlyBarChart(monthlyStats, avgActiveExpense) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
-  const padLeft = 58;
-  const padRight = 18;
-  const padTop = 36;
-  const padBottom = 38;
+  const padLeft = 74;
+  const padRight = 16;
+  const padTop = 44;
+  const padBottom = 68;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  let maxVal = 0;
+  let rawMax = 0;
   monthlyStats.forEach((s) => {
-    if (s.income > maxVal) maxVal = s.income;
-    if (s.expense > maxVal) maxVal = s.expense;
+    if (s.income > rawMax) rawMax = s.income;
+    if (s.expense > rawMax) rawMax = s.expense;
   });
-  if (avgActiveExpense > maxVal) maxVal = avgActiveExpense;
-  if (maxVal <= 0) maxVal = 1000;
-  maxVal *= 1.15;
+  if (avgActiveExpense > rawMax) rawMax = avgActiveExpense;
 
-  const gridRows = 4;
-  ctx.strokeStyle = '#f1f5f9';
+  const gridRows = 5;
+  const maxVal = computeNiceScaleMax(rawMax, gridRows);
+
+  // Horizontal gridlines & formatted R$ Y-axis values
+  ctx.strokeStyle = '#eef2f6';
   ctx.lineWidth = 1;
-  ctx.fillStyle = '#64748b';
-  ctx.font = '500 10px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 9.5px "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
 
@@ -110,9 +158,17 @@ function renderMonthlyBarChart(monthlyStats, avgActiveExpense) {
     ctx.lineTo(width - padRight, yPos);
     ctx.stroke();
 
-    const formattedY = yVal >= 1000 ? `${(yVal / 1000).toFixed(1)}k` : `${Math.round(yVal)}`;
-    ctx.fillText(formattedY, padLeft - 8, yPos);
+    ctx.fillText(formatAxisCurrency(yVal), padLeft - 8, yPos);
   }
+
+  // Y-axis baseline border
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padLeft, padTop);
+  ctx.lineTo(padLeft, padTop + plotH);
+  ctx.lineTo(width - padRight, padTop + plotH);
+  ctx.stroke();
 
   // Legend
   ctx.textAlign = 'left';
@@ -122,7 +178,7 @@ function renderMonthlyBarChart(monthlyStats, avgActiveExpense) {
   ctx.beginPath();
   ctx.arc(padLeft + 6, 14, 5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = '#1e293b';
   ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
   ctx.fillText('Receitas', padLeft + 16, 14);
 
@@ -130,27 +186,49 @@ function renderMonthlyBarChart(monthlyStats, avgActiveExpense) {
   ctx.beginPath();
   ctx.arc(padLeft + 88, 14, 5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = '#1e293b';
   ctx.fillText('Despesas', padLeft + 98, 14);
 
   if (avgActiveExpense > 0) {
     ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.6;
     if (typeof ctx.setLineDash === 'function') ctx.setLineDash([4, 3]);
     ctx.beginPath();
     ctx.moveTo(padLeft + 174, 14);
-    ctx.lineTo(padLeft + 194, 14);
+    ctx.lineTo(padLeft + 196, 14);
     ctx.stroke();
     if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
     ctx.fillStyle = '#92400e';
     ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`Média Desp. (${formatCompactCurrency(avgActiveExpense)})`, padLeft + 200, 14);
+    ctx.fillText(`Média Desp. (${formatCurrency(avgActiveExpense)})`, padLeft + 202, 14);
   }
+
+  // Row headers for aligned exact monthly values below the X-axis
+  const monthLabelY = padTop + plotH + 15;
+  const incomeRowY = padTop + plotH + 33;
+  const expenseRowY = padTop + plotH + 49;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(padLeft, padTop + plotH + 24, plotW, 34);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padLeft, padTop + plotH + 24);
+  ctx.lineTo(width - padRight, padTop + plotH + 24);
+  ctx.stroke();
+
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 8.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#047857';
+  ctx.fillText('Rec (R$)', padLeft - 8, incomeRowY);
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillText('Desp (R$)', padLeft - 8, expenseRowY);
 
   const numMonths = Math.max(1, monthlyStats.length);
   const groupW = plotW / numMonths;
   const barGap = 3;
-  const barW = Math.max(6, Math.min(20, (groupW - 14) / 2));
+  const barW = Math.max(7, Math.min(20, (groupW - 14) / 2));
 
   monthlyStats.forEach((stat, idx) => {
     const centerX = padLeft + idx * groupW + groupW / 2;
@@ -159,28 +237,56 @@ function renderMonthlyBarChart(monthlyStats, avgActiveExpense) {
 
     const incomeH = (stat.income / maxVal) * plotH;
     const expenseH = (stat.expense / maxVal) * plotH;
+    const incomeTopY = padTop + plotH - incomeH;
+    const expenseTopY = padTop + plotH - expenseH;
 
     if (incomeH > 0) {
       ctx.fillStyle = '#10b981';
-      drawRoundedBar(ctx, incomeX, padTop + plotH - incomeH, barW, incomeH, 4);
+      drawRoundedBar(ctx, incomeX, incomeTopY, barW, incomeH, 4);
     }
 
     if (expenseH > 0) {
       ctx.fillStyle = '#ef4444';
-      drawRoundedBar(ctx, expenseX, padTop + plotH - expenseH, barW, expenseH, 4);
+      drawRoundedBar(ctx, expenseX, expenseTopY, barW, expenseH, 4);
     }
 
-    ctx.fillStyle = '#334155';
-    ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
+    // Compact bar-top labels (staggered slightly when heights are very close to avoid overlap)
+    const closeHeights = incomeH > 0 && expenseH > 0 && Math.abs(incomeTopY - expenseTopY) < 12;
+    ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(stat.monthName, centerX, padTop + plotH + 16);
+    ctx.textBaseline = 'bottom';
+
+    if (stat.income > 0) {
+      const labelY = closeHeights && incomeTopY <= expenseTopY ? Math.max(padTop - 4, incomeTopY - 11) : Math.max(padTop - 4, incomeTopY - 3);
+      ctx.fillStyle = '#047857';
+      ctx.fillText(formatCompactAxisNumber(stat.income), incomeX + barW / 2, labelY);
+    }
+    if (stat.expense > 0) {
+      const labelY = closeHeights && expenseTopY < incomeTopY ? Math.max(padTop - 4, expenseTopY - 11) : Math.max(padTop - 4, expenseTopY - 3);
+      ctx.fillStyle = '#b91c1c';
+      ctx.fillText(formatCompactAxisNumber(stat.expense), expenseX + barW / 2, labelY);
+    }
+
+    // X-axis month name
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(stat.monthName, centerX, monthLabelY);
+
+    // Aligned exact monthly income & expense values directly under each month column
+    ctx.font = '600 8.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = stat.income > 0 ? '#047857' : '#94a3b8';
+    ctx.fillText(formatTableValueCompact(stat.income), centerX, incomeRowY);
+
+    ctx.fillStyle = stat.expense > 0 ? '#b91c1c' : '#94a3b8';
+    ctx.fillText(formatTableValueCompact(stat.expense), centerX, expenseRowY);
   });
 
   // Dashed average expense reference line
   if (avgActiveExpense > 0) {
     const avgY = padTop + plotH - (avgActiveExpense / maxVal) * plotH;
     ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.6;
     if (typeof ctx.setLineDash === 'function') ctx.setLineDash([5, 4]);
     ctx.beginPath();
     ctx.moveTo(padLeft, avgY);
@@ -197,7 +303,7 @@ function renderMonthlyBarChart(monthlyStats, avgActiveExpense) {
  */
 function renderCumulativeBalanceChart(monthlyStats) {
   const dpr = 2;
-  const width = 420;
+  const width = 430;
   const height = 240;
   const canvas = document.createElement('canvas');
   canvas.width = width * dpr;
@@ -209,7 +315,7 @@ function renderCumulativeBalanceChart(monthlyStats) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
-  const padLeft = 56;
+  const padLeft = 62;
   const padRight = 18;
   const padTop = 26;
   const padBottom = 36;
@@ -247,7 +353,7 @@ function renderCumulativeBalanceChart(monthlyStats) {
     ctx.moveTo(padLeft, y);
     ctx.lineTo(width - padRight, y);
     ctx.stroke();
-    ctx.fillText(formatCompactCurrency(val).replace('R$ ', ''), padLeft - 6, y);
+    ctx.fillText(formatCompactCurrency(val), padLeft - 6, y);
   }
 
   // Zero baseline
@@ -264,7 +370,6 @@ function renderCumulativeBalanceChart(monthlyStats) {
   const count = monthlyStats.length;
   const getX = (idx) => (count === 1 ? padLeft + plotW / 2 : padLeft + (idx / (count - 1)) * plotW);
 
-  // Area fill under curve toward zeroY
   const finalBalance = values[values.length - 1] || 0;
   const lineColor = finalBalance >= 0 ? '#4f46e5' : '#e11d48';
   const areaColor = finalBalance >= 0 ? 'rgba(79, 70, 229, 0.10)' : 'rgba(225, 29, 72, 0.10)';
@@ -316,25 +421,25 @@ function renderCumulativeBalanceChart(monthlyStats) {
 }
 
 /**
- * Renders a 2x-DPI doughnut chart for annual category breakdown.
+ * Renders a 2x-DPI doughnut chart for annual category or subcategory breakdown.
  */
-function renderDoughnutChart(categoryEntries) {
-  const positive = categoryEntries.filter((c) => c.amount > 0).sort((a, b) => b.amount - a.amount);
+function renderDoughnutChart(rawEntries, centerSubtitle = 'SAÍDAS NO ANO', emptyLabel = 'Sem despesas registradas no ano') {
+  const positive = rawEntries.filter((c) => c.value > 0).sort((a, b) => b.value - a.value);
   const maxSlices = 7;
   const slices = positive.length <= maxSlices
-    ? positive.map((c) => ({ label: c.name, value: c.amount }))
+    ? positive
     : [
-        ...positive.slice(0, maxSlices - 1).map((c) => ({ label: c.name, value: c.amount })),
+        ...positive.slice(0, maxSlices - 1),
         {
           label: `Outras (${positive.length - (maxSlices - 1)})`,
-          value: positive.slice(maxSlices - 1).reduce((acc, c) => acc + c.amount, 0),
+          value: positive.slice(maxSlices - 1).reduce((acc, c) => acc + c.value, 0),
         },
       ];
 
   const total = slices.reduce((acc, s) => acc + s.value, 0);
   const dpr = 2;
-  const width = 420;
-  const height = Math.max(240, slices.length * 24 + 34);
+  const width = 430;
+  const height = Math.max(236, slices.length * 26 + 34);
   const canvas = document.createElement('canvas');
   canvas.width = width * dpr;
   canvas.height = height * dpr;
@@ -350,14 +455,14 @@ function renderDoughnutChart(categoryEntries) {
     ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Sem despesas registradas no ano', width / 2, height / 2);
+    ctx.fillText(emptyLabel, width / 2, height / 2);
     return canvas.toDataURL('image/png');
   }
 
-  const centerX = 98;
+  const centerX = 94;
   const centerY = height / 2;
-  const outerRadius = 78;
-  const innerRadius = 49;
+  const outerRadius = 76;
+  const innerRadius = 48;
 
   let currentAngle = -0.5 * Math.PI;
   slices.forEach((slice, i) => {
@@ -378,19 +483,19 @@ function renderDoughnutChart(categoryEntries) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#64748b';
-  ctx.font = '700 9.5px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText('SAÍDAS NO ANO', centerX, centerY - 9);
+  ctx.font = '700 9px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(centerSubtitle.toUpperCase(), centerX, centerY - 9);
   ctx.fillStyle = '#0f172a';
   ctx.font = '800 12.5px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(formatCompactCurrency(total), centerX, centerY + 8);
 
   // Right-side legend
-  const legendX = 194;
-  const startY = Math.max(20, (height - slices.length * 24) / 2 + 10);
+  const legendX = 188;
+  const startY = Math.max(20, (height - slices.length * 26) / 2 + 10);
   ctx.textAlign = 'left';
 
   slices.forEach((slice, i) => {
-    const itemY = startY + i * 24;
+    const itemY = startY + i * 26;
     const pct = ((slice.value / total) * 100).toFixed(1).replace('.', ',');
     const shortLabel = slice.label.length > 20 ? `${slice.label.slice(0, 19)}…` : slice.label;
 
@@ -404,11 +509,121 @@ function renderDoughnutChart(categoryEntries) {
     ctx.fillText(`${shortLabel} (${pct}%)`, legendX + 16, itemY - 4);
 
     ctx.fillStyle = '#64748b';
-    ctx.font = '500 10px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(formatCurrency(slice.value), legendX + 16, itemY + 8);
+    ctx.font = '500 9.5px "Segoe UI", system-ui, sans-serif';
+    const metaSuffix = slice.meta ? ` • ${slice.meta.length > 15 ? `${slice.meta.slice(0, 14)}…` : slice.meta}` : '';
+    ctx.fillText(`${formatCurrency(slice.value)}${metaSuffix}`, legendX + 16, itemY + 8);
   });
 
   return canvas.toDataURL('image/png');
+}
+
+/**
+ * Computes annual evolution metadata (monthly series, peak, active months, 2nd vs 1st half trend)
+ * for a list of expense transactions.
+ */
+function computeAnnualEvolutionSeries(txList, endMonthNumber, isSplitByTwoEnabled) {
+  const monthlySeries = new Array(endMonthNumber).fill(0);
+
+  txList.forEach((tx) => {
+    const parts = parseReportDateParts(tx?.date);
+    if (!parts || parts.month < 1 || parts.month > endMonthNumber) return;
+    const amt = getEffectiveTransactionAmount(tx, isSplitByTwoEnabled);
+    if (amt > 0) {
+      monthlySeries[parts.month - 1] += amt;
+    }
+  });
+
+  let peakMonthIdx = 0;
+  let peakAmount = 0;
+  let activeMonths = 0;
+  const activeValues = [];
+
+  monthlySeries.forEach((val, idx) => {
+    if (val > 0) {
+      activeMonths += 1;
+      activeValues.push(val);
+    }
+    if (val > peakAmount) {
+      peakAmount = val;
+      peakMonthIdx = idx;
+    }
+  });
+
+  let trendDeltaPct = null;
+  if (activeValues.length >= 2) {
+    const mid = Math.floor(activeValues.length / 2);
+    const firstAvg = activeValues.slice(0, mid).reduce((a, b) => a + b, 0) / mid;
+    const secondHalf = activeValues.slice(mid);
+    const secondAvg = secondHalf.reduce((a, b) => a + b, 0) / secondHalf.length;
+    if (firstAvg > 0) {
+      trendDeltaPct = ((secondAvg - firstAvg) / firstAvg) * 100;
+    }
+  }
+
+  return {
+    monthlySeries,
+    activeMonths,
+    peakMonthIdx,
+    peakMonthName: MONTH_SHORT_NAMES[peakMonthIdx] || 'Jan',
+    peakAmount,
+    trendDeltaPct,
+  };
+}
+
+/**
+ * Renders a crisp vector inline SVG mini-bar sparkline showing a subcategory's
+ * evolution across the months of the year.
+ */
+function renderEvolutionSparklineSvg(evolution, color) {
+  const series = evolution?.monthlySeries || [];
+  const count = Math.max(1, series.length);
+  const maxVal = Math.max(...series, 1);
+  const svgW = 108;
+  const svgH = 26;
+  const padX = 2;
+  const padTop = 3;
+  const padBottom = 3;
+  const plotW = svgW - padX * 2;
+  const plotH = svgH - padTop - padBottom;
+  const slotW = plotW / count;
+  const barW = Math.max(3, Math.min(8, slotW - 2));
+
+  const bars = series
+    .map((val, idx) => {
+      const x = padX + idx * slotW + (slotW - barW) / 2;
+      if (val <= 0) {
+        const y = padTop + plotH - 2;
+        return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="#e2e8f0" />`;
+      }
+      const h = Math.max(3, (val / maxVal) * plotH);
+      const y = padTop + plotH - h;
+      const isPeak = idx === evolution.peakMonthIdx && evolution.peakAmount > 0;
+      const opacity = isPeak ? '1' : '0.62';
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="${color}" fill-opacity="${opacity}" />`;
+    })
+    .join('');
+
+  return `<svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Evolução mensal ao longo do ano" style="display:block;">
+    <line x1="${padX}" y1="${(padTop + plotH).toFixed(1)}" x2="${(svgW - padX).toFixed(1)}" y2="${(padTop + plotH).toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />
+    ${bars}
+  </svg>`;
+}
+
+function formatEvolutionMetaHtml(evolution, endMonthNumber) {
+  if (!evolution || evolution.peakAmount <= 0) {
+    return '<span class="muted">Sem evolução</span>';
+  }
+  let trendSpan = `<span class="muted">${evolution.activeMonths}/${endMonthNumber}m</span>`;
+  if (evolution.trendDeltaPct !== null) {
+    if (evolution.trendDeltaPct >= 5) {
+      trendSpan = `<span style="color:#dc2626; font-weight:700;">↑ +${escapeHtml(formatPct(evolution.trendDeltaPct, 0))}</span>`;
+    } else if (evolution.trendDeltaPct <= -5) {
+      trendSpan = `<span style="color:#059669; font-weight:700;">↓ ${escapeHtml(formatPct(Math.abs(evolution.trendDeltaPct), 0))}</span>`;
+    } else {
+      trendSpan = '<span style="color:#4f46e5; font-weight:600;">→ Estável</span>';
+    }
+  }
+  return `<div class="evo-meta">Pico: <strong>${escapeHtml(evolution.peakMonthName)}</strong> (${escapeHtml(formatCompactCurrency(evolution.peakAmount))}) • ${trendSpan}</div>`;
 }
 
 /**
@@ -463,8 +678,13 @@ export function buildRetrospectiveAnalytics({
   let variableExpense = 0;
   let variableCount = 0;
 
-  let creditExpense = 0;
-  let nonCreditExpense = 0;
+  // All expenses are credit card; compare Parceladas vs À Vista
+  let installmentTotalExpense = 0;
+  let installmentTotalCount = 0;
+  let spotTotalExpense = 0;
+  let spotTotalCount = 0;
+
+  let definedCardsExpense = 0;
   const cardsMap = new Map();
   const expenseItems = [];
 
@@ -494,10 +714,19 @@ export function buildRetrospectiveAnalytics({
       if (isIgnoredThirdParty) ignoredThirdPartyTxCount += 1;
       if (effectiveAmount > 0) activeExpenseTxCount += 1;
 
+      const isInstallment = (tx.total_installments || 1) > 1;
+      if (isInstallment) {
+        installmentTotalExpense += effectiveAmount;
+        if (effectiveAmount > 0) installmentTotalCount += 1;
+      } else {
+        spotTotalExpense += effectiveAmount;
+        if (effectiveAmount > 0) spotTotalCount += 1;
+      }
+
       if (tx.is_recurring) {
         recurringExpense += effectiveAmount;
         if (effectiveAmount > 0) recurringCount += 1;
-      } else if ((tx.total_installments || 1) > 1) {
+      } else if (isInstallment) {
         installmentExpense += effectiveAmount;
         if (effectiveAmount > 0) installmentCount += 1;
       } else {
@@ -505,9 +734,9 @@ export function buildRetrospectiveAnalytics({
         if (effectiveAmount > 0) variableCount += 1;
       }
 
-      if (tx.credit_card_name) {
-        creditExpense += effectiveAmount;
-        const cardKey = tx.credit_card_name.trim();
+      if (tx.credit_card_name && String(tx.credit_card_name).trim()) {
+        definedCardsExpense += effectiveAmount;
+        const cardKey = String(tx.credit_card_name).trim();
         if (!cardsMap.has(cardKey)) {
           cardsMap.set(cardKey, {
             name: cardKey,
@@ -520,10 +749,8 @@ export function buildRetrospectiveAnalytics({
         const card = cardsMap.get(cardKey);
         card.amount += effectiveAmount;
         if (effectiveAmount > 0) card.count += 1;
-        if ((tx.total_installments || 1) > 1) card.installmentAmount += effectiveAmount;
+        if (isInstallment) card.installmentAmount += effectiveAmount;
         else card.spotAmount += effectiveAmount;
-      } else {
-        nonCreditExpense += effectiveAmount;
       }
 
       expenseItems.push({
@@ -579,20 +806,10 @@ export function buildRetrospectiveAnalytics({
   const savingsRateNum = totalYearIncome > 0 ? ((totalYearIncome - totalYearExpense) / totalYearIncome) * 100 : null;
   const sharedReliefAmount = Math.max(0, grossYearExpense - totalYearExpense);
 
-  // Elapsed calendar days in the analyzed period
-  let elapsedYearDays = 0;
-  for (let m = 1; m <= endMonthNumber; m++) {
-    const dim = new Date(Date.UTC(targetYear, m, 0)).getUTCDate();
-    if (targetYear === realCurrentYear && m === endMonthNumber) {
-      elapsedYearDays += Math.min(dim, Math.max(1, now.getDate()));
-    } else {
-      elapsedYearDays += dim;
-    }
-  }
-  const dailyAvgExpense = elapsedYearDays > 0 ? totalYearExpense / elapsedYearDays : 0;
-  const avgExpenseTicket = activeExpenseTxCount > 0 ? totalYearExpense / activeExpenseTxCount : 0;
   const rigidityPct = totalYearExpense > 0 ? ((recurringExpense + installmentExpense) / totalYearExpense) * 100 : 0;
-  const creditSharePct = totalYearExpense > 0 ? (creditExpense / totalYearExpense) * 100 : 0;
+  const recurringSharePct = totalYearExpense > 0 ? (recurringExpense / totalYearExpense) * 100 : 0;
+  const installmentSharePct = totalYearExpense > 0 ? (installmentTotalExpense / totalYearExpense) * 100 : 0;
+  const spotSharePct = totalYearExpense > 0 ? (spotTotalExpense / totalYearExpense) * 100 : 0;
 
   // Record Months & Trend Analysis
   const activeMonthsList = monthlyStats.filter((s) => s.count > 0 || s.income > 0 || s.expense > 0);
@@ -626,17 +843,67 @@ export function buildRetrospectiveAnalytics({
     }
   }
 
-  // Category & Subcategory Breakdown across the year
+  // Category & Subcategory Breakdown across the year with per-subcategory ticket average and annual evolution
   const rawYearExpenseTxs = yearTransactions.filter(({ tx }) => tx.type === 'Expense').map(({ tx }) => tx);
   const { categories: categoryBreakdown } = buildCategoryBreakdownData(rawYearExpenseTxs, isSplitByTwoEnabled);
+  const subcategoryRanking = buildSubcategoryRankingData(rawYearExpenseTxs, isSplitByTwoEnabled);
+
   const enrichedCategories = categoryBreakdown
     .filter((c) => c.amount > 0)
-    .map((c) => ({
-      ...c,
-      activeCount: c.transactions.filter((t) => getEffectiveTransactionAmount(t, isSplitByTwoEnabled) > 0).length,
-      monthlyAverage: c.amount / endMonthNumber,
-      namedSubs: c.subcategories.filter((s) => !s.isUncategorized && s.amount > 0),
-    }));
+    .map((c) => {
+      const activeCount = c.transactions.filter((t) => getEffectiveTransactionAmount(t, isSplitByTwoEnabled) > 0).length;
+      const avgCatTicket = activeCount > 0 ? c.amount / activeCount : 0;
+      const evolution = computeAnnualEvolutionSeries(c.transactions, endMonthNumber, isSplitByTwoEnabled);
+
+      const subcategoriesDetailed = (c.subcategories || [])
+        .filter((s) => s.amount > 0)
+        .map((s) => {
+          const subActiveCount = s.transactions.filter(
+            (t) => getEffectiveTransactionAmount(t, isSplitByTwoEnabled) > 0
+          ).length;
+          const avgTicket = subActiveCount > 0 ? s.amount / subActiveCount : 0;
+          const exactPercentOfCategory = c.amount > 0 ? (s.amount / c.amount) * 100 : 0;
+          const exactPercentOfTotal = totalYearExpense > 0 ? (s.amount / totalYearExpense) * 100 : 0;
+          const subEvolution = computeAnnualEvolutionSeries(s.transactions, endMonthNumber, isSplitByTwoEnabled);
+
+          return {
+            ...s,
+            activeCount: subActiveCount,
+            avgTicket,
+            monthlyAverage: s.amount / endMonthNumber,
+            exactPercentOfCategory,
+            exactPercentOfTotal,
+            evolution: subEvolution,
+          };
+        });
+
+      const namedSubs = subcategoriesDetailed.filter((s) => !s.isUncategorized);
+
+      return {
+        ...c,
+        activeCount,
+        avgCatTicket,
+        monthlyAverage: c.amount / endMonthNumber,
+        evolution,
+        subcategoriesDetailed,
+        namedSubs,
+      };
+    });
+
+  const enrichedSubcategories = subcategoryRanking.items
+    .filter((item) => item.amount > 0)
+    .map((item) => {
+      const subActiveCount = item.transactions.filter(
+        (t) => getEffectiveTransactionAmount(t, isSplitByTwoEnabled) > 0
+      ).length;
+      return {
+        ...item,
+        activeCount: subActiveCount,
+        avgTicket: subActiveCount > 0 ? item.amount / subActiveCount : 0,
+        monthlyAverage: item.amount / endMonthNumber,
+        exactPercentOfTotal: totalYearExpense > 0 ? (item.amount / totalYearExpense) * 100 : 0,
+      };
+    });
 
   const top3CategoriesSum = enrichedCategories.slice(0, 3).reduce((acc, c) => acc + c.amount, 0);
   const paretoTop3Pct = totalYearExpense > 0 ? (top3CategoriesSum / totalYearExpense) * 100 : 0;
@@ -646,11 +913,11 @@ export function buildRetrospectiveAnalytics({
     .sort((a, b) => b.amount - a.amount)
     .map((card) => ({
       ...card,
-      percentOfCredit: creditExpense > 0 ? (card.amount / creditExpense) * 100 : 0,
+      percentOfDefinedCards: definedCardsExpense > 0 ? (card.amount / definedCardsExpense) * 100 : 0,
       percentOfTotal: totalYearExpense > 0 ? (card.amount / totalYearExpense) * 100 : 0,
     }));
 
-  // Top 10 largest expenses in the year (filtering effectiveAmount > 0 first, falling back if all 0)
+  // Top 10 largest expenses in the year
   const sortedExpenses = [...expenseItems].sort((a, b) => b.effectiveAmount - a.effectiveAmount);
   const positiveTop = sortedExpenses.filter((item) => item.effectiveAmount > 0);
   const topExpenses = (positiveTop.length > 0 ? positiveTop : sortedExpenses).slice(0, 10);
@@ -692,7 +959,7 @@ export function buildRetrospectiveAnalytics({
   if (enrichedCategories.length > 0 && totalYearExpense > 0) {
     const topCat = enrichedCategories[0];
     const subLead = topCat.namedSubs.length > 0
-      ? ` (liderada por <em>${escapeHtml(topCat.namedSubs[0].name)}</em>: ${escapeHtml(formatCurrency(topCat.namedSubs[0].amount))})`
+      ? ` (liderada por <em>${escapeHtml(topCat.namedSubs[0].name)}</em>: ${escapeHtml(formatCurrency(topCat.namedSubs[0].amount))} • ${escapeHtml(formatPct(topCat.namedSubs[0].exactPercentOfCategory, 0))} da categoria)`
       : '';
     insights.push(
       `Concentração de Pareto: <strong>${escapeHtml(topCat.full)}</strong> liderou os gastos do ano com <strong>${escapeHtml(formatCurrency(topCat.amount))}</strong> (${topCat.percentOfTotal}%)${subLead}. As Top 3 categorias respondem por <strong>${escapeHtml(formatPct(paretoTop3Pct))}</strong> de todas as despesas.`
@@ -701,7 +968,7 @@ export function buildRetrospectiveAnalytics({
 
   if (totalYearExpense > 0) {
     insights.push(
-      `Estrutura anual: <strong>${escapeHtml(formatPct(rigidityPct))}</strong> das despesas vieram de compromissos recorrentes e parcelamentos, enquanto cartões de crédito concentraram <strong>${escapeHtml(formatPct(creditSharePct))}</strong> (${escapeHtml(formatCurrency(creditExpense))}).`
+      `Estrutura anual: <strong>${escapeHtml(formatPct(installmentSharePct))}</strong> das despesas foram parceladas (${escapeHtml(formatCurrency(installmentTotalExpense))}) e <strong>${escapeHtml(formatPct(spotSharePct))}</strong> à vista (${escapeHtml(formatCurrency(spotTotalExpense))}), com índice de rigidez de <strong>${escapeHtml(formatPct(rigidityPct))}</strong> (fixas + parceladas).`
     );
   }
 
@@ -732,10 +999,15 @@ export function buildRetrospectiveAnalytics({
     monthlyAvgExpense,
     activeMonthlyAvgExpense,
     savingsRateNum,
-    dailyAvgExpense,
-    avgExpenseTicket,
     rigidityPct,
-    creditSharePct,
+    recurringSharePct,
+    installmentSharePct,
+    spotSharePct,
+    installmentTotalExpense,
+    installmentTotalCount,
+    spotTotalExpense,
+    spotTotalCount,
+    definedCardsExpense,
     paretoTop3Pct,
     recurringExpense,
     recurringCount,
@@ -743,13 +1015,13 @@ export function buildRetrospectiveAnalytics({
     installmentCount,
     variableExpense,
     variableCount,
-    creditExpense,
-    nonCreditExpense,
     highestExpenseMonth,
     lowestExpenseMonth,
     bestBalanceMonth,
     trendDeltaPct,
     enrichedCategories,
+    enrichedSubcategories,
+    unassignedSubcategoryAmount: subcategoryRanking.unassignedAmount,
     cardsBreakdown,
     topExpenses,
     insights,
@@ -761,7 +1033,6 @@ export function buildRetrospectivePdfHtml(analytics) {
     targetYear,
     endMonthNumber,
     endMonthName,
-    yearTransactionsCount,
     activeMonthsCount,
     surplusMonthsCount,
     maxSurplusStreak,
@@ -775,10 +1046,14 @@ export function buildRetrospectivePdfHtml(analytics) {
     monthlyAvgExpense,
     activeMonthlyAvgExpense,
     savingsRateNum,
-    dailyAvgExpense,
-    avgExpenseTicket,
     rigidityPct,
-    creditSharePct,
+    recurringSharePct,
+    installmentSharePct,
+    spotSharePct,
+    installmentTotalExpense,
+    installmentTotalCount,
+    spotTotalExpense,
+    spotTotalCount,
     paretoTop3Pct,
     recurringExpense,
     recurringCount,
@@ -791,6 +1066,8 @@ export function buildRetrospectivePdfHtml(analytics) {
     bestBalanceMonth,
     trendDeltaPct,
     enrichedCategories,
+    enrichedSubcategories,
+    unassignedSubcategoryAmount,
     cardsBreakdown,
     topExpenses,
     insights,
@@ -798,7 +1075,25 @@ export function buildRetrospectivePdfHtml(analytics) {
 
   const barChartDataUrl = renderMonthlyBarChart(monthlyStats, activeMonthlyAvgExpense);
   const cumulativeChartDataUrl = renderCumulativeBalanceChart(monthlyStats);
-  const categoryChartDataUrl = renderDoughnutChart(enrichedCategories);
+  const categoryChartDataUrl = renderDoughnutChart(
+    enrichedCategories.map((c) => ({ label: c.name, value: c.amount })),
+    'CATEGORIAS',
+    'Sem despesas registradas no ano'
+  );
+
+  const subcategoryChartEntries = [
+    ...enrichedSubcategories.map((s) => ({
+      label: s.subcategoryName,
+      value: s.amount,
+      meta: s.categoryName,
+    })),
+    ...(enrichedSubcategories.length > 0 && unassignedSubcategoryAmount > 0
+      ? [{ label: 'Sem subcategoria', value: unassignedSubcategoryAmount, meta: 'Não classificado' }]
+      : []),
+  ];
+  const subcategoryChartDataUrl = subcategoryChartEntries.length > 0
+    ? renderDoughnutChart(subcategoryChartEntries, 'SUBCATEGORIAS', 'Sem subcategorias informadas no ano')
+    : '';
 
   const savingsRateStr = savingsRateNum !== null ? formatPct(savingsRateNum) : '0,0%';
   const savingsColor = savingsRateNum === null ? '#64748b' : savingsRateNum >= 15 ? '#059669' : savingsRateNum >= 0 ? '#4f46e5' : '#dc2626';
@@ -831,6 +1126,38 @@ export function buildRetrospectivePdfHtml(analytics) {
     }
   }
 
+  const topCatLeader = enrichedCategories[0] || null;
+  const top3SubText = topCatLeader
+    ? `Líder: ${topCatLeader.name} (${topCatLeader.percentOfTotal}%)`
+    : 'Sem despesas registradas';
+
+  const topSubcategoriesDistributionHtml = enrichedSubcategories.length > 0
+    ? enrichedSubcategories
+        .slice(0, 7)
+        .map((sub, idx) => {
+          const color = SUB_PALETTE[idx % SUB_PALETTE.length];
+          const fillW = Math.min(100, Math.max(4, sub.exactPercentOfTotal));
+          return `<div class="sub-dist-row">
+            <div class="sub-dist-head">
+              <div class="sub-dist-label">
+                <span class="sub-dot" style="background:${color};"></span>
+                <span class="fw-700" style="color:#0f172a;">${escapeHtml(sub.subcategoryName)}</span>
+                <span class="sub-cat-pill">${escapeHtml(sub.categoryEmoji)} ${escapeHtml(sub.categoryName)}</span>
+              </div>
+              <div class="ta-right">
+                <span class="fw-700">${escapeHtml(formatCurrency(sub.amount))}</span>
+                <span class="muted"> (${escapeHtml(formatPct(sub.exactPercentOfTotal))})</span>
+              </div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-track"><div class="bar-fill" style="width:${fillW.toFixed(1)}%; background:${color};"></div></div>
+              <span class="sub-dist-ticket">Ticket: ${escapeHtml(formatCurrency(sub.avgTicket))}</span>
+            </div>
+          </div>`;
+        })
+        .join('')
+    : '<div class="chart-empty">Nenhuma subcategoria informada nas despesas do ano.</div>';
+
   const monthlyRowsHtml = monthlyStats
     .map((s) => {
       const balColor = s.balance >= 0 ? '#059669' : '#dc2626';
@@ -859,38 +1186,124 @@ export function buildRetrospectivePdfHtml(analytics) {
     })
     .join('');
 
-  const categoryRowsHtml = enrichedCategories
+  // Prominent Annual Category & Subcategories Cards with Per-Subcategory Ticket & Annual Evolution Sparklines (Item 5)
+  const categoryBreakdownCardsHtml = enrichedCategories
     .map((cat, idx) => {
-      const color = CHART_PALETTE[idx % CHART_PALETTE.length];
-      const subsText = cat.namedSubs.length > 0
-        ? cat.namedSubs
-            .slice(0, 3)
-            .map((s) => `${escapeHtml(s.name)} (${escapeHtml(formatCurrency(s.amount))})`)
-            .join(' • ')
-        : '<span class="muted">Sem subcategorias detalhadas</span>';
+      const catColor = CHART_PALETTE[idx % CHART_PALETTE.length];
+      const hasSubList = cat.subcategoriesDetailed && cat.subcategoriesDetailed.length > 0;
 
-      return `<tr>
-        <td>
-          <div class="cat-cell">
-            <span class="dot" style="background:${color};"></span>
+      const stackedBarHtml = hasSubList
+        ? `<div class="cat-stacked-bar" aria-label="Composição de subcategorias em ${escapeHtml(cat.name)}">
+            ${cat.subcategoriesDetailed
+              .map((sub, subIdx) => {
+                const subColor = sub.isUncategorized ? '#cbd5e1' : SUB_PALETTE[subIdx % SUB_PALETTE.length];
+                const widthPct = Math.max(1.5, sub.exactPercentOfCategory);
+                return `<div class="cat-stacked-seg" style="width:${widthPct.toFixed(2)}%; background:${subColor};" title="${escapeHtml(sub.name)}: ${escapeHtml(formatPct(sub.exactPercentOfCategory))}"></div>`;
+              })
+              .join('')}
+          </div>`
+        : '';
+
+      const subRowsHtml = hasSubList
+        ? `<table class="sub-table">
+            <thead>
+              <tr>
+                <th>Subcategoria</th>
+                <th class="ta-center" style="width:48px;">Itens</th>
+                <th class="ta-right" style="width:94px;">Ticket Médio</th>
+                <th class="ta-right" style="width:102px;">Total / Ano</th>
+                <th style="width:146px;">Consumo da Cat.</th>
+                <th style="width:162px;">Evolução no Ano</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${cat.subcategoriesDetailed
+                .map((sub, subIdx) => {
+                  const subColor = sub.isUncategorized ? '#94a3b8' : SUB_PALETTE[subIdx % SUB_PALETTE.length];
+                  const fillW = Math.min(100, Math.max(sub.amount > 0 ? 4 : 0, sub.exactPercentOfCategory));
+                  const sparkSvg = renderEvolutionSparklineSvg(sub.evolution, subColor);
+                  const evoMeta = formatEvolutionMetaHtml(sub.evolution, endMonthNumber);
+
+                  return `<tr>
+                    <td>
+                      <div class="sub-name-cell">
+                        <span class="sub-dot" style="background:${subColor};"></span>
+                        <div>
+                          <div class="${sub.isUncategorized ? 'muted fw-600' : 'fw-700'}" style="${sub.isUncategorized ? '' : 'color:#0f172a;'}">${escapeHtml(sub.name)}</div>
+                          <div class="sub-line">${escapeHtml(formatPct(sub.exactPercentOfTotal))} do ano</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="ta-center">${sub.activeCount}</td>
+                    <td class="ta-right fw-600" style="color:#334155;">${escapeHtml(formatCurrency(sub.avgTicket))}</td>
+                    <td class="ta-right">
+                      <div class="fw-700">${escapeHtml(formatCurrency(sub.amount))}</div>
+                      <div class="sub-line">${escapeHtml(formatCurrency(sub.monthlyAverage))}/m</div>
+                    </td>
+                    <td>
+                      <div class="bar-row">
+                        <div class="bar-track bar-track-lg"><div class="bar-fill" style="width:${fillW.toFixed(1)}%; background:${subColor};"></div></div>
+                        <span class="bar-pct fw-700" style="color:${subColor};">${escapeHtml(formatPct(sub.exactPercentOfCategory, 0))}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="evo-cell">
+                        ${sparkSvg}
+                        ${evoMeta}
+                      </div>
+                    </td>
+                  </tr>`;
+                })
+                .join('')}
+            </tbody>
+          </table>`
+        : `<div class="cat-nosub-strip">
             <div>
-              <div class="fw-700">${escapeHtml(cat.full)}</div>
-              <div class="sub-line">${subsText}</div>
+              <div class="muted">Sem subcategorias definidas nesta categoria</div>
+              <div style="margin-top:2px;"><strong>${cat.activeCount}</strong> item(ns) • Ticket médio: <strong>${escapeHtml(formatCurrency(cat.avgCatTicket))}</strong> • Média: <strong>${escapeHtml(formatCurrency(cat.monthlyAverage))}/mês</strong></div>
             </div>
+            <div class="evo-cell">
+              ${renderEvolutionSparklineSvg(cat.evolution, catColor)}
+              ${formatEvolutionMetaHtml(cat.evolution, endMonthNumber)}
+            </div>
+          </div>`;
+
+      return `<div class="cat-card avoid-break">
+        <div class="cat-card-head">
+          <div class="cat-card-title-wrap">
+            <span class="dot" style="background:${catColor};"></span>
+            <span class="cat-card-title">${escapeHtml(cat.full)}</span>
+            <span class="muted">(${cat.activeCount} ${cat.activeCount === 1 ? 'item' : 'itens'} • Média ${escapeHtml(formatCurrency(cat.monthlyAverage))}/mês)</span>
           </div>
-        </td>
-        <td class="ta-center">${cat.activeCount}</td>
-        <td class="ta-right">${escapeHtml(formatCurrency(cat.monthlyAverage))}</td>
-        <td class="ta-right fw-700">${escapeHtml(formatCurrency(cat.amount))}</td>
-        <td style="width:130px;">
-          <div class="bar-row">
-            <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, Math.max(3, cat.percentOfTotal))}%; background:${color};"></div></div>
-            <span class="bar-pct">${cat.percentOfTotal}%</span>
+          <div class="cat-card-totals">
+            <span class="cat-card-amount">${escapeHtml(formatCurrency(cat.amount))}</span>
+            <span class="cat-card-share" style="background:${catColor}18; color:${catColor}; border-color:${catColor}40;">${cat.percentOfTotal}% do ano</span>
           </div>
-        </td>
-      </tr>`;
+        </div>
+        ${stackedBarHtml}
+        ${subRowsHtml}
+      </div>`;
     })
     .join('');
+
+  const installmentVsSpotHtml = `
+    <div class="split-compare-box">
+      <div class="split-compare-head">
+        <div>
+          <span class="fw-700" style="color:#d97706;">Parceladas (${installmentTotalCount})</span>
+          <div class="sub-line">${escapeHtml(formatCurrency(installmentTotalExpense))} (${escapeHtml(formatPct(installmentSharePct))})</div>
+        </div>
+        <div class="ta-right">
+          <span class="fw-700" style="color:#059669;">À Vista (${spotTotalCount})</span>
+          <div class="sub-line">${escapeHtml(formatCurrency(spotTotalExpense))} (${escapeHtml(formatPct(spotSharePct))})</div>
+        </div>
+      </div>
+      <div class="dual-bar-track">
+        <div class="dual-bar-left" style="width:${Math.min(100, Math.max(0, installmentSharePct)).toFixed(1)}%;"></div>
+        <div class="dual-bar-right" style="width:${Math.min(100, Math.max(0, spotSharePct)).toFixed(1)}%;"></div>
+      </div>
+    </div>
+  `;
 
   const modalities = [
     {
@@ -953,11 +1366,11 @@ export function buildRetrospectivePdfHtml(analytics) {
                 <div class="sub-line">${escapeHtml(formatPct(card.percentOfTotal))} do ano</div>
               </div>
             </div>
-            <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, Math.max(4, card.percentOfCredit))}%; background:#f97316;"></div></div>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, Math.max(4, card.percentOfDefinedCards))}%; background:#f97316;"></div></div>
           </div>`
         )
         .join('')
-    : '<p class="muted" style="margin:8px 0;">Nenhuma compra registrada em cartão de crédito no período.</p>';
+    : '<p class="muted" style="margin:8px 0;">Nenhum cartão específico atribuído às despesas do período.</p>';
 
   const topExpensesHtml = topExpenses
     .map((item) => {
@@ -981,7 +1394,7 @@ export function buildRetrospectivePdfHtml(analytics) {
         <td>${escapeHtml(catDisplay)}</td>
         <td class="ta-right txt-red fw-700">${escapeHtml(formatCurrency(effectiveAmount))}</td>
         <td class="ta-right fw-600">${escapeHtml(shareOfYear)}</td>
-        <td class="sub-line">${escapeHtml(detailsList.join(' • ') || 'Pontual')}</td>
+        <td class="sub-line">${escapeHtml(detailsList.join(' • ') || 'À vista')}</td>
       </tr>`;
     })
     .join('');
@@ -1022,19 +1435,6 @@ export function buildRetrospectivePdfHtml(analytics) {
       border-bottom: 2px solid #e2e8f0;
       padding-bottom: 18px;
       margin-bottom: 20px;
-    }
-    .eyebrow {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: #b45309;
-      background: #fffbeb;
-      border: 1px solid #fde68a;
-      padding: 3px 10px;
-      border-radius: 999px;
-      margin-bottom: 8px;
     }
     .header-title h1 {
       margin: 0;
@@ -1164,7 +1564,7 @@ export function buildRetrospectivePdfHtml(analytics) {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 14px;
-      margin-bottom: 24px;
+      margin-bottom: 16px;
     }
     .chart-box {
       border: 1px solid #e2e8f0;
@@ -1189,6 +1589,53 @@ export function buildRetrospectivePdfHtml(analytics) {
       display: block;
       margin: 0 auto;
     }
+    .chart-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 170px;
+      border: 1px dashed #cbd5e1;
+      border-radius: 10px;
+      color: #64748b;
+      font-size: 12px;
+      text-align: center;
+      padding: 16px;
+      background: #f8fafc;
+    }
+
+    .sub-dist-row {
+      padding: 6px 0;
+      border-bottom: 1px dashed #e2e8f0;
+    }
+    .sub-dist-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .sub-dist-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      margin-bottom: 4px;
+    }
+    .sub-dist-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .sub-cat-pill {
+      font-size: 9.5px;
+      color: #475569;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+    .sub-dist-ticket {
+      font-size: 10px;
+      color: #64748b;
+      white-space: nowrap;
+    }
 
     .two-cols {
       display: grid;
@@ -1208,6 +1655,33 @@ export function buildRetrospectivePdfHtml(analytics) {
       font-weight: 800;
       color: #0f172a;
     }
+    .split-compare-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 9px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .split-compare-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 7px;
+      font-size: 12px;
+    }
+    .dual-bar-track {
+      display: flex;
+      width: 100%;
+      height: 9px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: #e2e8f0;
+      gap: 2px;
+    }
+    .dual-bar-left { background: #f59e0b; height: 100%; }
+    .dual-bar-right { background: #10b981; height: 100%; }
+
     .mini-row {
       padding: 8px 0;
       border-bottom: 1px dashed #e2e8f0;
@@ -1241,6 +1715,114 @@ export function buildRetrospectivePdfHtml(analytics) {
     }
     .section-sub { font-size: 11.5px; color: #64748b; }
 
+    /* Category & Subcategory Breakdown Cards */
+    .cat-cards-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .cat-card {
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    .cat-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .cat-card-title-wrap {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .cat-card-title {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .cat-card-totals {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .cat-card-amount {
+      font-size: 14px;
+      font-weight: 800;
+      color: #0f172a;
+      font-variant-numeric: tabular-nums;
+    }
+    .cat-card-share {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+    }
+    .cat-stacked-bar {
+      display: flex;
+      width: 100%;
+      height: 6px;
+      background: #f1f5f9;
+      gap: 1px;
+    }
+    .cat-stacked-seg { height: 100%; }
+    .sub-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+    .sub-table th {
+      background: #ffffff;
+      border-top: none;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 6px 10px;
+      font-size: 9.5px;
+      color: #64748b;
+    }
+    .sub-table td {
+      padding: 7px 10px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .sub-table tbody tr:last-child td { border-bottom: none; }
+    .sub-name-cell {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .sub-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .evo-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .evo-meta {
+      font-size: 9.5px;
+      color: #64748b;
+      white-space: nowrap;
+    }
+    .cat-nosub-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      padding: 9px 14px;
+      font-size: 11.5px;
+      color: #334155;
+    }
+
     table {
       width: 100%;
       border-collapse: collapse;
@@ -1271,8 +1853,7 @@ export function buildRetrospectivePdfHtml(analytics) {
     }
     .row-muted { opacity: 0.58; }
 
-    .cat-cell { display: flex; align-items: flex-start; gap: 8px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; margin-top: 4px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
     .sub-line { font-size: 10.5px; color: #64748b; margin-top: 1px; }
     .muted { color: #94a3b8; font-size: 11px; }
     .mono { font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace; font-size: 11.5px; }
@@ -1291,6 +1872,7 @@ export function buildRetrospectivePdfHtml(analytics) {
       border-radius: 999px;
       overflow: hidden;
     }
+    .bar-track-lg { height: 9px; }
     .bar-fill { height: 100%; border-radius: 999px; }
     .bar-pct { font-size: 11px; color: #475569; min-width: 34px; text-align: right; }
 
@@ -1325,9 +1907,8 @@ export function buildRetrospectivePdfHtml(analytics) {
   <div class="container">
     <div class="header">
       <div class="header-title">
-        <span class="eyebrow">✨ Dossiê Anual Consolidado</span>
         <h1>📊 Retrospectiva Financeira ${targetYear}</h1>
-        <p>Análise acumulada: Janeiro a ${escapeHtml(endMonthName)} de ${targetYear} • ${yearTransactionsCount} lançamentos analisados • ${activeMonthsCount} de ${endMonthNumber} meses com movimentação</p>
+        <p>Análise acumulada: Janeiro a ${escapeHtml(endMonthName)} de ${targetYear}</p>
       </div>
       <button class="btn-print no-print" onclick="window.print()">🖨️ Imprimir / Salvar PDF</button>
     </div>
@@ -1359,19 +1940,19 @@ export function buildRetrospectivePdfHtml(analytics) {
         <p class="sub">No azul • Maior sequência: ${maxSurplusStreak}m</p>
       </div>
       <div class="kpi-card c-sky">
-        <h4>Ritmo Diário & Ticket</h4>
-        <p class="val" style="color:#0369a1;">${escapeHtml(formatCurrency(dailyAvgExpense))}<span style="font-size:12px; font-weight:600;">/dia</span></p>
-        <p class="sub">Ticket médio: ${escapeHtml(formatCurrency(avgExpenseTicket))}</p>
+        <h4>Parcelado vs. À Vista</h4>
+        <p class="val" style="color:#0369a1;">${escapeHtml(formatPct(installmentSharePct))} <span style="font-size:12px; font-weight:600;">parc.</span></p>
+        <p class="sub">À vista: ${escapeHtml(formatPct(spotSharePct))} (${escapeHtml(formatCompactCurrency(spotTotalExpense))})</p>
       </div>
       <div class="kpi-card c-amber">
         <h4>Rigidez Anual</h4>
         <p class="val" style="color:#b45309;">${escapeHtml(formatPct(rigidityPct))}</p>
-        <p class="sub">Fixas + Parceladas no ano</p>
+        <p class="sub">Fixas (${escapeHtml(formatPct(recurringSharePct, 0))}) + Parc. (${escapeHtml(formatPct(installmentSharePct, 0))})</p>
       </div>
       <div class="kpi-card c-indigo">
-        <h4>Foco Top 3 & Crédito</h4>
+        <h4>Concentração Top 3</h4>
         <p class="val" style="color:#4338ca;">${escapeHtml(formatPct(paretoTop3Pct))}</p>
-        <p class="sub">Top 3 cat. • ${escapeHtml(formatPct(creditSharePct))} crédito</p>
+        <p class="sub">${escapeHtml(top3SubText)}</p>
       </div>
     </div>
 
@@ -1409,20 +1990,35 @@ export function buildRetrospectivePdfHtml(analytics) {
 
     <div class="chart-full avoid-break">
       <h3>Evolução Mensal Comparativa (Receitas vs. Despesas)</h3>
-      <p class="chart-sub">Comparativo mês a mês com linha de referência da média mensal de gastos ativos</p>
-      <img src="${barChartDataUrl}" alt="Gráfico de Evolução Mensal" style="max-height:225px; object-fit:contain;">
+      <p class="chart-sub">Escala em R$ no eixo Y, valores mensais alinhados por coluna e linha de média mensal de gastos ativos</p>
+      <img src="${barChartDataUrl}" alt="Gráfico de Evolução Mensal" style="max-height:280px; object-fit:contain;">
     </div>
 
     <div class="charts-row avoid-break">
+      <div class="chart-box">
+        <h3>Distribuição Anual por Categoria</h3>
+        <p class="chart-sub">Participação das categorias no volume total de despesas</p>
+        <img src="${categoryChartDataUrl}" alt="Gráfico de Categorias">
+      </div>
+      <div class="chart-box">
+        <h3>Distribuição Anual por Subcategoria</h3>
+        <p class="chart-sub">Participação das principais subcategorias nos gastos do ano</p>
+        ${subcategoryChartDataUrl
+          ? `<img src="${subcategoryChartDataUrl}" alt="Gráfico de Subcategorias">`
+          : '<div class="chart-empty">Nenhuma subcategoria informada nas despesas do ano.</div>'}
+      </div>
+    </div>
+
+    <div class="charts-row avoid-break" style="margin-bottom:24px;">
       <div class="chart-box">
         <h3>Curva de Resultado Líquido Acumulado</h3>
         <p class="chart-sub">Evolução da reserva gerada entre Janeiro e ${escapeHtml(endMonthName)}</p>
         <img src="${cumulativeChartDataUrl}" alt="Gráfico de Saldo Acumulado">
       </div>
       <div class="chart-box">
-        <h3>Distribuição Anual por Categoria</h3>
-        <p class="chart-sub">Participação das categorias no volume total de despesas</p>
-        <img src="${categoryChartDataUrl}" alt="Gráfico de Categorias">
+        <h3>Distribuição das Principais Subcategorias</h3>
+        <p class="chart-sub">Ranking anual das subcategorias com maior volume e ticket médio</p>
+        ${topSubcategoriesDistributionHtml}
       </div>
     </div>
 
@@ -1470,34 +2066,24 @@ export function buildRetrospectivePdfHtml(analytics) {
     </div>
 
     ${enrichedCategories.length > 0 ? `
-    <div class="section-block avoid-break">
+    <div class="section-block">
       <div class="section-title-wrap">
         <h3 class="section-title">📂 Análise Anual por Categoria & Subcategorias</h3>
-        <span class="section-sub">Ranking de consumo acumulado, frequência e média mensal</span>
+        <span class="section-sub">Consumo de cada subcategoria na categoria, ticket médio por subcategoria e evolução mensal no ano</span>
       </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Categoria & Principais Subcategorias</th>
-            <th class="ta-center">Itens</th>
-            <th class="ta-right">Média/Mês</th>
-            <th class="ta-right">Total no Ano</th>
-            <th>Participação</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${categoryRowsHtml}
-        </tbody>
-      </table>
+      <div class="cat-cards-list">
+        ${categoryBreakdownCardsHtml}
+      </div>
     </div>
 
     <div class="two-cols avoid-break">
       <div class="panel">
-        <h3>🧱 Raio-X por Modalidade de Despesa</h3>
+        <h3>🧱 Raio-X por Modalidade & Parcelamento</h3>
+        ${installmentVsSpotHtml}
         ${modalityHtml}
       </div>
       <div class="panel">
-        <h3>💳 Ranking Anual de Cartões de Crédito</h3>
+        <h3>💳 Cartões Definidos no Ano</h3>
         ${cardsHtml}
       </div>
     </div>
