@@ -294,7 +294,7 @@ async function initializeApp() {
     });
 }
 
-const { initTemporalNav, initFilters } = initNavigationFilters({
+const { initTemporalNav, initFilters, setActiveTab } = initNavigationFilters({
   transactionService: TransactionService,
   subcategoryService: SubcategoryService,
   gamificationService: GamificationService,
@@ -538,6 +538,7 @@ async function renderDashboard() {
       transactions,
       budgetService: BudgetService,
       transactionService: TransactionService,
+      savingsService: SavingsService,
       parseBrazilianCurrency,
       markPatrimonioCalibrated,
       patrimonioReminder,
@@ -558,6 +559,14 @@ async function renderDashboard() {
         if (dashSeq === activeDashboardSeq) {
           currentCalculatedNetWorth = netWorthValue;
         }
+      },
+      onSelectCardFilter: (cardName) => {
+        if (!cardName) return;
+        currentCardFilter = cardName;
+        if (filterCardEl) {
+          filterCardEl.value = cardName;
+        }
+        setActiveTab('tab-expense', 'Expense');
       },
     });
   } catch (error) {

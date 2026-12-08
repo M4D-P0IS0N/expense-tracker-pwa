@@ -17,7 +17,7 @@ Track expenses, set budgets, grow your avatar — all from your phone's home scr
 | Feature | Description |
 |---|---|
 | 💰 **Transaction Management** | Log income and expenses with categories, custom subcategories, credit card tags, and installment tracking |
-| 📊 **Dashboard Analytics** | Real-time monthly overview with expandable category/subcategory breakdowns, subcategory ranking, and credit card summaries |
+| 📊 **Dashboard Analytics** | Executive monthly pulse (burn-rate thermometer, safe daily allowance, free vs. goals liquidity split, savings rate & rigidity KPIs), interactive SVG category donut, smooth subcategory accordions, clickable credit card breakdowns, and stacked future projections with bill-relief milestones |
 | 🎯 **Budget Tracking** | Set per-category spending limits and monitor progress with visual indicators |
 | 🏦 **Savings Goals** | Create savings "boxes" with targets, deposits, and withdrawals |
 | 🎮 **RPG Gamification** | Choose your avatar's gender and evolve (Peasant → Commoner → Noble → Ruler) by earning XP for financial actions |

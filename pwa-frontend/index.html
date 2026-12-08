@@ -436,124 +436,209 @@
         </div>
 
         <!-- Dashboard View (Hidden by Default) -->
-        <div id="dashboard-view" class="hidden flex-col gap-4 pb-8">
+        <div id="dashboard-view" class="hidden space-y-4 pb-10">
 
-          <!-- Forecast vs Economy -->
-          <div class="grid grid-cols-2 gap-4">
+          <!-- Layer 1: Executive Pulse Bento Grid -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <!-- Monthly Burn Rate & Forecast Card -->
             <div
-              class="glass-card rounded-xl p-3 border border-slate-700 relative overflow-hidden text-center flex flex-col justify-center">
-              <h4 class="text-xs font-bold text-slate-400 mb-1">Previsão (Mês)</h4>
-              <p id="dash-forecast" class="text-lg font-bold text-white tracking-tight">R$ 0,00</p>
-              <p id="dash-daily-expense" class="text-[9px] font-medium text-slate-500 mt-0.5 hidden">Gasto diário de R$
-                0,00</p>
+              class="dash-bento-card glass-card rounded-2xl p-4 border border-slate-700 relative overflow-hidden flex flex-col justify-between">
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-primary text-[15px]">speed</span>
+                  Ritmo & Previsão
+                </h4>
+                <span id="dash-pacing-badge"
+                  class="dash-status-pill text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                  Calculando
+                </span>
+              </div>
+              <div class="flex items-baseline justify-between gap-2 my-0.5">
+                <p id="dash-forecast" class="dash-tabular text-xl font-extrabold text-white tracking-tight">R$ 0,00</p>
+                <p id="dash-daily-expense" class="dash-tabular text-[11px] font-semibold text-slate-400 hidden">Gasto diário de R$ 0,00</p>
+              </div>
+              <!-- Dual Pacing Thermometer (Consumed Income vs Calendar Progress Marker) -->
+              <div id="dash-burn-meter" class="mt-2.5 space-y-1">
+                <div class="dash-meter-track relative h-2 w-full bg-slate-800/90 rounded-full overflow-visible">
+                  <div class="h-full w-full rounded-full overflow-hidden">
+                    <div id="dash-burn-fill"
+                      class="dash-anim-bar h-full bg-gradient-to-r from-primary to-purple-500 rounded-full"
+                      style="width: 0%"></div>
+                  </div>
+                  <div id="dash-calendar-marker"
+                    title="Progresso do calendário no mês"
+                    class="dash-calendar-pin absolute -top-1 h-4 w-0.5 bg-white/80 rounded-full pointer-events-none transition-all duration-500"
+                    style="left: 0%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[10px] text-slate-400 font-medium">
+                  <span id="dash-burn-caption">0% da receita</span>
+                  <span id="dash-safe-allowance" class="dash-tabular font-semibold text-slate-300">Mês encerrado</span>
+                </div>
+              </div>
             </div>
+
+            <!-- Consolidated Net Worth & Liquidity Split Card -->
             <div
               id="dash-networth-card"
               role="button"
               tabindex="0"
-              class="glass-card rounded-xl p-3 border border-slate-700 relative overflow-hidden text-center cursor-pointer hover:bg-slate-700/50 active:scale-[0.98] transition group select-none"
-              title="Toque para ajustar o saldo real">
-              <div class="flex items-center justify-center gap-1 mb-1">
-                <h4 class="text-xs font-bold text-slate-400">Patrimônio Líquido</h4>
-                <span class="material-symbols-outlined text-[13px] text-slate-400 group-hover:text-primary transition">tune</span>
+              class="dash-bento-card glass-card rounded-2xl p-4 border border-slate-700 relative overflow-hidden cursor-pointer hover:bg-slate-800/80 active:scale-[0.985] transition-all duration-200 group select-none flex flex-col justify-between"
+              title="Toque para calibrar o saldo real na conta">
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-emerald-400 text-[15px]">account_balance</span>
+                  Patrimônio Líquido
+                </h4>
+                <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 group-hover:text-primary transition">
+                  <span>Calibrar</span>
+                  <span class="material-symbols-outlined text-[13px]">tune</span>
+                </span>
               </div>
-              <p id="dash-networth" class="text-lg font-bold text-white tracking-tight">R$ 0,00</p>
-              <p id="dash-networth-trend" class="text-[10px] font-bold text-accent-green mt-0.5">Calculando...</p>
+              <div class="flex items-baseline justify-between gap-2 my-0.5">
+                <p id="dash-networth" class="dash-tabular text-xl font-extrabold text-white tracking-tight">R$ 0,00</p>
+                <p id="dash-networth-trend" class="text-[11px] font-bold text-accent-green">Calculando...</p>
+              </div>
+              <!-- Free Liquidity vs Caixinhas Split Bar -->
+              <div id="dash-networth-split" class="mt-2.5 space-y-1">
+                <div class="dash-split-track h-2 w-full bg-slate-800/90 rounded-full overflow-hidden flex">
+                  <div id="dash-nw-free-bar" class="dash-anim-bar h-full bg-emerald-500" style="width: 100%"></div>
+                  <div id="dash-nw-goals-bar" class="dash-anim-bar h-full bg-purple-500" style="width: 0%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[10px] text-slate-400 font-medium">
+                  <span id="dash-nw-free-label" class="dash-tabular truncate">Livre: R$ 0,00</span>
+                  <span id="dash-nw-goals-label" class="dash-tabular truncate text-purple-300">Caixinhas: R$ 0,00</span>
+                </div>
+              </div>
             </div>
           </div>
 
-          <!-- Savings Goals / Caixinhas -->
-          <div class="glass-card rounded-2xl p-4 border border-slate-700 relative overflow-hidden mb-4">
-            <div class="flex items-center justify-between mb-3">
-              <h4 class="text-sm font-bold text-slate-300 flex items-center gap-2">
-                <span class="material-symbols-outlined text-purple-400" style="font-size: 18px;">savings</span>
-                Caixinhas de Projetos
-              </h4>
-              <span
-                class="text-[10px] font-bold text-white bg-slate-800 px-2 py-0.5 rounded border border-slate-700 tracking-wider"
-                id="savings-total">R$ 0,00</span>
+          <!-- Executive Efficiency Micro-Strip -->
+          <div id="dash-kpi-strip" class="dash-bento-card grid grid-cols-3 gap-2.5">
+            <div class="glass-card rounded-xl px-3 py-2.5 border border-slate-700/80 text-center">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Poupança</p>
+              <p id="dash-kpi-savings-rate" class="dash-tabular text-sm font-extrabold text-white mt-0.5">—</p>
             </div>
-
-            <div class="flex overflow-x-auto gap-3 pb-2 snap-x hide-scrollbar" id="savings-list"
-              style="scrollbar-width: none; -ms-overflow-style: none;">
-              <!-- JS Injected Cards -->
-              <div class="text-center text-slate-500 text-xs py-4 w-full">Carregando caixinhas...</div>
+            <div class="glass-card rounded-xl px-3 py-2.5 border border-slate-700/80 text-center">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Rigidez</p>
+              <p id="dash-kpi-rigidity" class="dash-tabular text-sm font-extrabold text-white mt-0.5">0%</p>
             </div>
-
-            <div class="mt-2 text-right">
-              <button id="add-savings-btn" class="text-xs text-primary font-bold hover:text-white transition">+ Novo
-                Projeto</button>
+            <div class="glass-card rounded-xl px-3 py-2.5 border border-slate-700/80 text-center">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Ticket Médio</p>
+              <p id="dash-kpi-ticket" class="dash-tabular text-sm font-extrabold text-white mt-0.5">R$ 0,00</p>
             </div>
           </div>
-          <!-- Category Breakdown -->
-          <div class="glass-card rounded-2xl p-4 border border-slate-700 relative overflow-visible z-10">
+
+          <!-- Layer 2: Category & Subcategory Anatomy -->
+          <div class="dash-bento-card glass-card rounded-2xl p-4 border border-slate-700 relative overflow-visible z-10">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <h4 class="text-sm font-bold text-slate-300 flex items-center gap-2">
-                <span class="material-symbols-outlined text-primary" style="font-size: 18px;">pie_chart</span>
-                Despesas por Categoria
-              </h4>
+              <div>
+                <h4 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary" style="font-size: 18px;">donut_large</span>
+                  Anatomia de Despesas
+                </h4>
+                <p id="dash-categories-subtitle" class="text-[11px] text-slate-400 mt-0.5">Distribuição por categorias, subcategorias e tetos de orçamento</p>
+              </div>
               <div class="flex items-center gap-2">
                 <div id="dash-cat-view-toggle" role="tablist" aria-label="Modo de visualização de categorias"
-                  class="inline-flex items-center rounded-lg bg-slate-800/90 border border-slate-700 p-0.5 text-[11px]">
+                  class="dash-seg-control relative inline-grid grid-cols-2 items-center rounded-lg bg-slate-800/90 border border-slate-700 p-0.5 text-[11px]">
+                  <span id="dash-cat-seg-pill" aria-hidden="true"
+                    class="dash-seg-pill pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-primary/35 border border-primary/40 transition-transform duration-250"></span>
                   <button type="button" role="tab" aria-selected="true" data-cat-view="categories"
-                    class="dash-cat-view-btn is-active px-2 py-0.5 rounded-md font-semibold text-white bg-primary/30 transition">
+                    class="dash-cat-view-btn is-active relative z-10 px-2.5 py-1 rounded-md font-semibold text-white transition-colors">
                     Categorias
                   </button>
                   <button type="button" role="tab" aria-selected="false" data-cat-view="subcategories"
-                    class="dash-cat-view-btn px-2 py-0.5 rounded-md font-semibold text-slate-400 hover:text-white transition">
+                    class="dash-cat-view-btn relative z-10 px-2.5 py-1 rounded-md font-semibold text-slate-400 hover:text-white transition-colors">
                     Subcategorias
                   </button>
                 </div>
-                <button id="config-budgets-btn" class="text-slate-400 hover:text-white transition"
-                  title="Configurar Orçamentos">
-                  <span class="material-symbols-outlined" style="font-size: 18px;">tune</span>
+                <button id="config-budgets-btn"
+                  class="p-1.5 rounded-lg bg-slate-800/70 border border-slate-700 text-slate-300 hover:text-white hover:border-primary/50 transition"
+                  title="Configurar Orçamentos por Categoria">
+                  <span class="material-symbols-outlined block" style="font-size: 17px;">tune</span>
                 </button>
               </div>
             </div>
+
+            <!-- Interactive SVG Donut Summary Header -->
+            <div id="dash-categories-visual" class="hidden mb-4 p-3 rounded-xl bg-slate-900/45 border border-slate-700/60"></div>
+
             <div id="dash-categories" class="flex flex-col gap-3">
               <div class="text-center text-slate-500 text-xs py-4">Carregando categorias...</div>
             </div>
           </div>
 
-          <!-- Credit Card Breakdown -->
-          <div class="glass-card rounded-2xl p-4 border border-slate-700 relative overflow-hidden">
-            <div class="flex items-center justify-between mb-3">
-              <h4 class="text-sm font-bold text-slate-300 flex items-center gap-2">
-                <span class="material-symbols-outlined text-orange-400" style="font-size: 18px;">credit_card</span>
-                Despesas por Cartão
-              </h4>
+          <!-- Layer 3: Payment Methods & Credit Cards + Future Projection -->
+          <div class="dash-bento-card glass-card rounded-2xl p-4 border border-slate-700 relative overflow-hidden">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div>
+                <h4 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-orange-400" style="font-size: 18px;">credit_card</span>
+                  Meios de Pagamento & Cartões
+                </h4>
+                <p class="text-[11px] text-slate-400 mt-0.5">Toque em um cartão para filtrar seus lançamentos no extrato</p>
+              </div>
             </div>
             <div id="dash-credit-cards" class="flex flex-col gap-3">
               <div class="text-center text-slate-500 text-xs py-4">Agrupando faturas...</div>
             </div>
           </div>
 
-          <!-- Smart Insights -->
-          <div
-            class="glass-card rounded-2xl p-4 border border-purple-500/20 relative overflow-hidden group hover:shadow-glow-primary transition">
-            <div class="absolute top-0 right-0 -mr-4 -mt-4 text-purple-500/10">
-              <span class="material-symbols-outlined" style="font-size: 80px;">psychiatry</span>
+          <!-- Future Expenses Projection Chart -->
+          <div class="dash-bento-card glass-card rounded-2xl p-4 border border-slate-700 relative overflow-hidden">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div>
+                <h4 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-blue-400" style="font-size: 18px;">stacked_bar_chart</span>
+                  Projeção de Compromissos Futuros
+                </h4>
+                <p class="text-[11px] text-slate-400 mt-0.5">Custo fixo recorrente somado às parcelas ativas nos próximos meses</p>
+              </div>
+              <span class="text-[10px] text-slate-400 bg-slate-800/80 border border-slate-700 px-2 py-0.5 rounded-full font-semibold">Fixas + Parcelas</span>
             </div>
-            <h4 class="text-sm font-bold text-slate-300 mb-2 flex items-center gap-2">
-              <span class="material-symbols-outlined text-purple-400" style="font-size: 18px;">lightbulb</span>
-              Smart Insights
-            </h4>
-            <div id="dash-insights" class="text-slate-200 text-sm leading-relaxed font-medium relative z-10">
-              Analisando seu comportamento financeiro...
+            <div id="dash-future-expenses" class="flex flex-col gap-2.5">
+              <div class="text-center text-slate-500 text-xs py-4">Calculando projeção...</div>
             </div>
           </div>
 
-          <!-- Future Expenses Projection Chart -->
-          <div class="glass-card rounded-2xl p-4 border border-slate-700 relative overflow-hidden col-span-2">
+          <!-- Layer 4: Savings Goals (Caixinhas) & Smart Insights -->
+          <div class="dash-bento-card glass-card rounded-2xl p-4 border border-slate-700 relative overflow-hidden">
             <div class="flex items-center justify-between mb-3">
-              <h4 class="text-sm font-bold text-slate-300 flex items-center gap-2">
-                <span class="material-symbols-outlined text-blue-400" style="font-size: 18px;">trending_down</span>
-                Projeção de Despesas Futuras
-              </h4>
-              <span class="text-[10px] text-slate-500 font-medium">Parcelas ativas</span>
+              <div>
+                <h4 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-purple-400" style="font-size: 18px;">savings</span>
+                  Caixinhas de Projetos
+                </h4>
+                <p class="text-[11px] text-slate-400 mt-0.5">Reservas dedicadas que compõem o seu patrimônio</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span
+                  class="dash-tabular text-[11px] font-bold text-white bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-700 tracking-wide"
+                  id="savings-total">R$ 0,00</span>
+                <button id="add-savings-btn"
+                  class="text-xs text-primary bg-primary/10 hover:bg-primary/20 border border-primary/30 px-2.5 py-1 rounded-lg font-bold hover:text-white transition">
+                  + Novo
+                </button>
+              </div>
             </div>
-            <div id="dash-future-expenses" class="flex flex-col gap-2">
-              <div class="text-center text-slate-500 text-xs py-4">Calculando projeção...</div>
+
+            <div class="flex overflow-x-auto gap-3 pb-2 snap-x no-scrollbar" id="savings-list">
+              <div class="text-center text-slate-500 text-xs py-4 w-full">Carregando caixinhas...</div>
+            </div>
+          </div>
+
+          <!-- Smart Insights -->
+          <div
+            class="dash-bento-card glass-card rounded-2xl p-4 border border-purple-500/25 relative overflow-hidden group hover:shadow-glow-primary transition">
+            <div class="absolute top-0 right-0 -mr-4 -mt-4 text-purple-500/10 pointer-events-none">
+              <span class="material-symbols-outlined" style="font-size: 80px;">psychiatry</span>
+            </div>
+            <h4 class="text-sm font-bold text-slate-200 mb-3 flex items-center gap-2">
+              <span class="material-symbols-outlined text-purple-400" style="font-size: 18px;">lightbulb</span>
+              Smart Insights & Comparativo Mensal
+            </h4>
+            <div id="dash-insights" class="text-slate-200 text-sm leading-relaxed font-medium relative z-10 min-h-[5.5rem]">
+              Analisando seu comportamento financeiro...
             </div>
           </div>
 
@@ -1306,19 +1391,14 @@
                 </div>
               </div>
               <ul class="space-y-2 list-disc list-inside marker:text-blue-400">
-                <li><strong class="text-white">Patrimônio Líquido:</strong> O total de todo o seu dinheiro até o
-                  <strong>último dia do mês selecionado</strong> no painel. Ele <strong>inclui</strong> o dinheiro
-                  guardado nas Caixinhas. Lançamentos e parcelas futuras não afetam o mês atual.
+                <li><strong class="text-white">Patrimônio Líquido & Divisão de Liquidez:</strong> Mostra o saldo consolidado até o
+                  <strong>último dia do mês selecionado</strong>, acompanhado de uma barra dividindo quanto está <strong>Livre</strong> e quanto está reservado nas <strong>Caixinhas</strong>. Toque no card para calibrar com seu saldo real bancário.
                 </li>
-                <li><strong class="text-white">Calibrar Patrimônio:</strong> Clique sobre o valor do Patrimônio Líquido
-                  para realizar o "Ajuste Mágico" baseado no seu Saldo Real na conta bancária.</li>
-                <li><strong class="text-white">Previsão (Mês):</strong> Projetará o valor total das suas despesas no
-                  último dia do mês, calculando sua média de <strong>gasto diário</strong> atual.</li>
-                <li><strong class="text-white">Receitas / Despesas do Mês:</strong> Totais do período selecionado.</li>
-                <li><strong class="text-white">Gastos por Categoria e Subcategoria:</strong> Visualize quanto gastou em cada categoria,
-                  com barra de progresso e porcentagem. Categorias com subcategorias mostram um botão expansível (<strong class="text-white">N sub ▾</strong>) para abrir o detalhamento inline, e o seletor <strong class="text-white">Categorias / Subcategorias</strong> no topo do card permite alternar para o ranking geral de subcategorias.</li>
-                <li><strong class="text-white">Gastos por Cartão:</strong> Se você usa cartão de crédito, veja o total
-                  por cartão.</li>
+                <li><strong class="text-white">Ritmo & Previsão do Mês:</strong> Termômetro duplo que compara a fatia da receita já consumida com o progresso do calendário no mês, além de calcular sua média de <strong>gasto diário</strong> e a <strong>cota diária segura</strong> até o fechamento.</li>
+                <li><strong class="text-white">Faixa de Eficiência:</strong> Indicadores rápidos de <strong>Taxa de Poupança</strong>, <strong>Rigidez</strong> (peso de fixas + parceladas) e <strong>Ticket Médio</strong>.</li>
+                <li><strong class="text-white">Anatomia de Despesas (Anel Interativo, Categorias e Subcategorias):</strong> O anel SVG destaca cada categoria ao passar o mouse ou focar. Categorias com subcategorias possuem acordeão fluido (<strong class="text-white">N sub ▾</strong>), alertas visíveis de orçamento e alternância para o ranking geral em <strong class="text-white">Categorias / Subcategorias</strong>.</li>
+                <li><strong class="text-white">Meios de Pagamento & Cartões:</strong> Compara o volume em Crédito vs. À Vista/Pix, mostra a divisão À Vista vs. Parcelado de cada cartão e permite <strong>tocar no cartão para filtrar o extrato</strong> diretamente nele.</li>
+                <li><strong class="text-white">Projeção de Compromissos Futuros:</strong> Barras empilhadas unificando despesas fixas recorrentes e parcelas ativas, destacando automaticamente o próximo mês de <strong>alívio na fatura</strong> quando compras parceladas terminam.</li>
               </ul>
             </div>
           </details>

@@ -1,4 +1,5 @@
 ﻿import { MonthPreferencesService } from '../services/MonthPreferencesService.js';
+import { triggerDashboardStaggerEntrance } from '../ui/dashboardAnimations.js';
 
 export function initNavigationFilters({
   transactionService,
@@ -221,6 +222,7 @@ export function initNavigationFilters({
       elements.listEl.classList.add('hidden');
       elements.dashboardView.classList.remove('hidden');
       elements.emptyEl.style.display = 'none';
+      triggerDashboardStaggerEntrance(elements.dashboardView);
       renderDashboard();
     } else {
       elements.listEl.classList.remove('hidden');

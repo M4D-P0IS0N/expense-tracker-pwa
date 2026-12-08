@@ -767,3 +767,238 @@ body {
   color: #111111 !important;
   font-weight: 700 !important;
 }
+
+/* ==========================================================================
+   DASHBOARD V2 — FLUID MOTION, MICRO-INTERACTIONS & DUAL-THEME SYSTEM
+   ========================================================================== */
+
+.dash-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Staggered Bento Card Entrance */
+@keyframes dashStaggerIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.dash-stagger-enter {
+  animation: dashStaggerIn 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--dash-stagger-delay, 0ms);
+}
+
+[data-theme="schematic"] .dash-stagger-enter {
+  animation-duration: 210ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Cross-fade on internal view swaps */
+@keyframes dashViewFade {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(0, 4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.dash-view-fade {
+  animation: dashViewFade 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth Progress Bar Glide */
+.dash-anim-bar {
+  transition: width 520ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease;
+}
+
+[data-theme="schematic"] .dash-anim-bar {
+  transition: width 280ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* 60fps CSS Grid Accordion for Subcategories */
+.dash-subcat-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease;
+}
+
+.dash-subcat-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.dash-subcat-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Interactive SVG Donut Ring Transitions */
+.dash-donut-segment {
+  transition: stroke-width 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  cursor: pointer;
+}
+
+.dash-donut-segment.is-highlighted {
+  stroke-width: 13.5;
+}
+
+.dash-donut-segment.is-dimmed {
+  opacity: 0.3;
+}
+
+.dash-category-item.is-row-highlighted {
+  border-color: rgba(99, 102, 241, 0.65);
+  background-color: rgba(30, 41, 59, 0.78);
+  transform: translate3d(2px, 0, 0);
+}
+
+.dash-goal-ring-fill {
+  transition: stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dash-seg-pill {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Schematic Theme Overrides for Dashboard V2 Components */
+[data-theme="schematic"] #dash-categories-visual,
+[data-theme="schematic"] .dash-category-item,
+[data-theme="schematic"] .dash-ranking-row,
+[data-theme="schematic"] .dash-card-row,
+[data-theme="schematic"] .dash-savings-card,
+[data-theme="schematic"] #dash-credit-cards > div:first-child {
+  background-color: #ffffff !important;
+  border: 1px solid #111111 !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+
+[data-theme="schematic"] .dash-category-item.is-row-highlighted,
+[data-theme="schematic"] .dash-card-row:hover,
+[data-theme="schematic"] .dash-savings-card:hover {
+  background-color: #f0f2f5 !important;
+  border-color: #111111 !important;
+  box-shadow: 3px 3px 0px #111111 !important;
+}
+
+[data-theme="schematic"] .dash-donut-pill {
+  background-color: #f5f6f8 !important;
+  border: 1px solid #111111 !important;
+  border-radius: 3px !important;
+}
+
+[data-theme="schematic"] .dash-donut-pill:hover {
+  background-color: #111111 !important;
+  color: #f5f6f8 !important;
+}
+
+[data-theme="schematic"] .dash-donut-track,
+[data-theme="schematic"] .dash-goal-ring-track {
+  stroke: rgba(17, 17, 17, 0.14) !important;
+}
+
+[data-theme="schematic"] .dash-donut-segment,
+[data-theme="schematic"] .dash-goal-ring-fill {
+  stroke-linecap: butt !important;
+}
+
+[data-theme="schematic"] #dash-cat-seg-pill {
+  display: none !important;
+}
+
+[data-theme="schematic"] .dash-meter-track,
+[data-theme="schematic"] .dash-split-track,
+[data-theme="schematic"] #dash-future-expenses .h-3\.5 {
+  background-color: #ffffff !important;
+  border: 1px solid #111111 !important;
+  border-radius: 0px !important;
+}
+
+[data-theme="schematic"] #dash-burn-fill,
+[data-theme="schematic"] #dash-nw-free-bar {
+  background-image: repeating-linear-gradient(-45deg, rgba(17, 17, 17, 0.72) 0 2px, #ffffff 2px 6px) !important;
+  background-color: #ffffff !important;
+  border-right: 1px solid #111111 !important;
+  border-radius: 0px !important;
+}
+
+[data-theme="schematic"] #dash-nw-goals-bar {
+  background-image: repeating-linear-gradient(45deg, rgba(115, 146, 183, 0.75) 0 2px, #ffffff 2px 6px) !important;
+  background-color: #ffffff !important;
+  border-radius: 0px !important;
+}
+
+[data-theme="schematic"] .dash-calendar-pin {
+  background-color: #fa6538 !important;
+  width: 2px !important;
+}
+
+[data-theme="schematic"] #dash-future-expenses .h-3\.5 .bg-indigo-500 {
+  background-image: repeating-linear-gradient(-45deg, rgba(17, 17, 17, 0.78) 0 2px, #ffffff 2px 5px) !important;
+  background-color: #ffffff !important;
+  border-right: 1px solid #111111 !important;
+}
+
+[data-theme="schematic"] #dash-future-expenses .h-3\.5 .bg-sky-400,
+[data-theme="schematic"] #dash-future-expenses .h-3\.5 .bg-yellow-500 {
+  background-image: repeating-linear-gradient(-45deg, rgba(115, 146, 183, 0.7) 0 2px, #ffffff 2px 6px) !important;
+  background-color: #ffffff !important;
+  border-right: 1px solid #111111 !important;
+}
+
+[data-theme="schematic"] #dash-future-expenses .h-3\.5 .bg-accent-red {
+  background-image: repeating-linear-gradient(-45deg, rgba(247, 108, 94, 0.75) 0 2px, #ffffff 2px 6px) !important;
+  background-color: #ffffff !important;
+  border-right: 1px solid #111111 !important;
+}
+
+[data-theme="schematic"] .dash-relief-banner,
+[data-theme="schematic"] .dash-status-pill,
+[data-theme="schematic"] .dash-budget-badge {
+  background-color: #ffffff !important;
+  border: 1px solid #111111 !important;
+  color: #111111 !important;
+  border-radius: 3px !important;
+}
+
+[data-theme="schematic"] .dash-budget-badge.is-over {
+  border-color: #fa6538 !important;
+  color: #fa6538 !important;
+}
+
+[data-theme="schematic"] #dash-insights {
+  border: none !important;
+  background-color: transparent !important;
+}
+
+[data-theme="schematic"] #dash-insights > div > div.rounded-xl {
+  background-color: #ffffff !important;
+  border: 1px dashed #111111 !important;
+  border-radius: 4px !important;
+}
+
+/* Reduced Motion Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .dash-stagger-enter,
+  .dash-view-fade {
+    animation: none !important;
+  }
+  .dash-anim-bar,
+  .dash-subcat-collapse,
+  .dash-donut-segment,
+  .dash-goal-ring-fill,
+  .dash-seg-pill {
+    transition: none !important;
+  }
+}

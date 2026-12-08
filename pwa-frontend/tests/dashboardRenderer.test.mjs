@@ -7,6 +7,12 @@ import {
   buildSubcategoryRankingData,
 } from "../src/utils/categoryUtils.js";
 import { renderDashboardSection } from "../src/modules/DashboardRenderer.js";
+import {
+  computeFutureProjection,
+  computeMonthlyPulse,
+  computeNetWorthBreakdown,
+  computePaymentBreakdown,
+} from "../src/utils/dashboardAnalytics.js";
 
 describe("Dashboard Renderer Category Grouping", () => {
   it("should group expenses with different emojis under fixed category name", () => {
@@ -160,6 +166,146 @@ describe("Dashboard Renderer Category Grouping", () => {
       assert.ok(barGroup.querySelector(".invisible"), "composition tooltip must be inside the bar .group");
     } finally {
       global.document = prevDocument;
+    }
+  });
+
+  it("should compute executive pulse, net worth split, bill-relief milestones and interactive donut/card actions", async () => {
+    const pulse = computeMonthlyPulse({
+      income: 6000,
+      totalExpense: 2400,
+      expenses: [
+        { amount: 1400, type: "Expense", is_recurring: true },
+        { amount: 600, type: "Expense", total_installments: 5, installment_number: 2 },
+        { amount: 400, type: "Expense" },
+      ],
+      selectedMonth: 7,
+      selectedYear: 2026,
+      now: new Date("2026-07-15T12:00:00Z"),
+    });
+
+    assert.strictEqual(pulse.currentDay, 15);
+    assert.strictEqual(pulse.remainingDays, 16);
+    assert.strictEqual(pulse.safeDailyAllowance, (6000 - 2400) / 16);
+    assert.strictEqual(pulse.savingsRatePct, 60);
+    assert.strictEqual(Math.round(pulse.rigidityPct), 83);
+
+    const split = computeNetWorthBreakdown(10000, 3500);
+    assert.strictEqual(split.freeBalance, 6500);
+    assert.strictEqual(split.goalsPct, 35);
+    assert.strictEqual(split.freePct, 65);
+
+    const future = computeFutureProjection({
+      expenses: [
+        { description: "Notebook", amount: 500, type: "Expense", total_installments: 3, installment_number: 2, date: "2026-07-10" },
+        { description: "Aluguel", amount: 1500, type: "Expense", is_recurring: true, date: "2026-07-05" },
+      ],
+      selectedMonth: 7,
+      selectedYear: 2026,
+    });
+
+    assert.strictEqual(future.months.length, 1);
+    assert.strictEqual(future.months[0].label, "AGO/2026");
+    assert.strictEqual(future.months[0].total, 2000);
+    assert.ok(future.nextRelief);
+    assert.strictEqual(future.nextRelief.reliefMonthLabel, "SET/2026");
+    assert.strictEqual(future.nextRelief.freedAmount, 500);
+
+    const payments = computePaymentBreakdown(
+      [
+        { amount: 600, type: "Expense", credit_card_name: "Nubank", total_installments: 3, installment_number: 1 },
+        { amount: 400, type: "Expense" },
+      ],
+      1000,
+      false
+    );
+    assert.strictEqual(payments.creditSharePct, 60);
+    assert.strictEqual(payments.directSharePct, 40);
+    assert.strictEqual(payments.cards[0].installmentSharePct, 100);
+
+    const dom = new JSDOM(`
+      <div id="dash-cat-view-toggle">
+        <span id="dash-cat-seg-pill"></span>
+        <button class="dash-cat-view-btn" data-cat-view="categories">Categorias</button>
+        <button class="dash-cat-view-btn" data-cat-view="subcategories">Subcategorias</button>
+      </div>
+      <div id="dash-categories-visual"></div>
+      <div id="dash-categories"></div>
+      <div id="dash-credit-cards"></div>
+      <div id="dash-future-expenses"></div>
+      <div id="dash-forecast" class="text-white"></div>
+      <div id="dash-daily-expense" class="hidden"></div>
+      <div id="dash-pacing-badge"></div>
+      <div id="dash-burn-fill"></div>
+      <div id="dash-calendar-marker"></div>
+      <div id="dash-burn-caption"></div>
+      <div id="dash-safe-allowance"></div>
+      <div id="dash-kpi-savings-rate"></div>
+      <div id="dash-kpi-rigidity"></div>
+      <div id="dash-kpi-ticket"></div>
+      <div id="dash-nw-free-bar"></div>
+      <div id="dash-nw-goals-bar"></div>
+      <div id="dash-nw-free-label"></div>
+      <div id="dash-nw-goals-label"></div>
+      <div id="dash-insights"></div>
+      <div id="dash-networth" class="text-white"></div>
+      <div id="dash-networth-trend" class="text-accent-green"></div>
+      <select id="filter-month"><option value="7" selected>Julho</option></select>
+      <select id="filter-year"><option value="2026" selected>2026</option></select>
+    `, { url: "https://example.test/" });
+
+    const prevDoc = global.document;
+    const prevWin = global.window;
+    global.document = dom.window.document;
+    global.window = dom.window;
+
+    try {
+      let clickedCard = null;
+      await renderDashboardSection({
+        transactions: [
+          { description: "Salário", amount: 5000, type: "Income", category: "💰 Salário", date: "2026-07-05" },
+          { description: "Uber", amount: 120, type: "Expense", category: "🚗 Carro", subcategory: "App", credit_card_name: "Nubank", date: "2026-07-10" },
+        ],
+        budgetService: { getBudget: (c) => (c === "Carro" ? 100 : 0) },
+        transactionService: { getTransactions: async () => [], getNetWorth: async () => 4000 },
+        savingsService: { getTotalSaved: () => 1000 },
+        renderSavingsGoals: () => {},
+        dashCategories: dom.window.document.getElementById("dash-categories"),
+        dashCreditCards: dom.window.document.getElementById("dash-credit-cards"),
+        dashForecast: dom.window.document.getElementById("dash-forecast"),
+        dashInsights: dom.window.document.getElementById("dash-insights"),
+        dashNetworth: dom.window.document.getElementById("dash-networth"),
+        dashNetworthTrend: dom.window.document.getElementById("dash-networth-trend"),
+        filterMonthEl: dom.window.document.getElementById("filter-month"),
+        filterYearEl: dom.window.document.getElementById("filter-year"),
+        isSplitByTwoEnabled: false,
+        getElementById: (id) => dom.window.document.getElementById(id),
+        onSelectCardFilter: (card) => { clickedCard = card; },
+      });
+
+      // SVG Donut rendered
+      const donutSegments = dom.window.document.querySelectorAll(".dash-donut-segment");
+      assert.strictEqual(donutSegments.length, 1);
+
+      // Accordion toggles .is-open cleanly
+      const toggleBtn = dom.window.document.querySelector(".dash-subcat-toggle");
+      const collapseEl = dom.window.document.querySelector(".dash-subcat-collapse");
+      assert.strictEqual(collapseEl.classList.contains("is-open"), false);
+      toggleBtn.click();
+      assert.strictEqual(collapseEl.classList.contains("is-open"), true);
+
+      // Card jump callback triggers on click
+      const cardRow = dom.window.document.querySelector("[data-card-jump='Nubank']");
+      assert.ok(cardRow);
+      cardRow.click();
+      assert.strictEqual(clickedCard, "Nubank");
+
+      // Net worth liquidity split rendered
+      assert.match(dom.window.document.getElementById("dash-nw-free-label").textContent, /3\.000,00/);
+      assert.match(dom.window.document.getElementById("dash-nw-goals-label").textContent, /1\.000,00/);
+    } finally {
+      global.document = prevDoc;
+      global.window = prevWin;
+      dom.window.close();
     }
   });
 });
