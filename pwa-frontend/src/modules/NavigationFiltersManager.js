@@ -154,6 +154,7 @@ export function initNavigationFilters({
     });
 
     if (elements.sortTransactionsEl) {
+      elements.sortTransactionsEl.value = getCurrentSort();
       elements.sortTransactionsEl.addEventListener('change', (event) => {
         setCurrentSort(event.target.value);
         updateUI();

@@ -266,17 +266,40 @@ export function renderTransactionList({
     return true;
   });
 
+  const compareDescriptions = (itemA, itemB) => {
+    const descA = String(itemA.transaction.description || '').trim();
+    const descB = String(itemB.transaction.description || '').trim();
+    return descA.localeCompare(descB, 'pt-BR', { sensitivity: 'base', numeric: true });
+  };
+
   filteredItems.sort((itemA, itemB) => {
     if (itemA.isThirdPartyIgnored !== itemB.isThirdPartyIgnored) {
       return itemA.isThirdPartyIgnored ? 1 : -1;
+    }
+
+    if (currentSort === 'alpha-income-first') {
+      if (itemA.isIncomeTransaction !== itemB.isIncomeTransaction) {
+        return itemA.isIncomeTransaction ? -1 : 1;
+      }
+      const alphaDiff = compareDescriptions(itemA, itemB);
+      if (alphaDiff !== 0) return alphaDiff;
+      return itemB.timestampMs - itemA.timestampMs;
     }
 
     if (currentSort === 'date-desc' || currentSort === 'shared') return itemB.timestampMs - itemA.timestampMs;
     if (currentSort === 'date-asc') return itemA.timestampMs - itemB.timestampMs;
     if (currentSort === 'value-desc') return itemB.effectiveAmount - itemA.effectiveAmount;
     if (currentSort === 'value-asc') return itemA.effectiveAmount - itemB.effectiveAmount;
-    if (currentSort === 'alpha-asc') return (itemA.transaction.description || '').localeCompare(itemB.transaction.description || '', 'pt-BR');
-    if (currentSort === 'alpha-desc') return (itemB.transaction.description || '').localeCompare(itemA.transaction.description || '', 'pt-BR');
+    if (currentSort === 'alpha-asc') {
+      const alphaDiff = compareDescriptions(itemA, itemB);
+      if (alphaDiff !== 0) return alphaDiff;
+      return itemB.timestampMs - itemA.timestampMs;
+    }
+    if (currentSort === 'alpha-desc') {
+      const alphaDiff = compareDescriptions(itemB, itemA);
+      if (alphaDiff !== 0) return alphaDiff;
+      return itemB.timestampMs - itemA.timestampMs;
+    }
     return 0;
   });
 

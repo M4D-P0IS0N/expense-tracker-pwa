@@ -150,6 +150,16 @@ body {
 }
 
 /* Header & Dropdowns */
+[data-theme="schematic"] #total-balance-aura,
+[data-theme="schematic"] #total-balance-glow {
+  display: none !important;
+}
+
+[data-theme="schematic"] #total-balance-card {
+  background: rgba(245, 246, 248, 0.96) !important;
+  box-shadow: none !important;
+}
+
 [data-theme="schematic"] #theme-dropdown {
   background-color: #f5f6f8 !important;
   border: 2px solid #111111 !important;

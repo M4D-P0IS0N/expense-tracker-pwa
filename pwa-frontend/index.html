@@ -278,16 +278,16 @@
     <main class="flex-1 px-5 pb-24 overflow-y-auto no-scrollbar z-10 space-y-6 max-w-3xl mx-auto w-full">
 
       <!-- Total Balance Hero Card -->
-      <section class="relative group">
-        <div
+      <section id="total-balance-section" class="relative group">
+        <div id="total-balance-aura"
           class="absolute -inset-1 bg-gradient-to-r from-primary via-purple-500 to-blue-600 rounded-2xl blur-md opacity-25">
         </div>
-        <div class="relative glass-card rounded-2xl p-6 flex flex-col gap-1 overflow-hidden">
-          <!-- Neural Border Canvas Target -->
+        <div id="total-balance-card" class="relative glass-card rounded-2xl p-6 flex flex-col gap-1 overflow-hidden">
+          <!-- Neural / Schematic Drafting Canvas Target -->
           <canvas id="neural-border-canvas"
             class="absolute inset-0 w-full h-full pointer-events-none z-0 rounded-2xl"></canvas>
 
-          <div class="absolute top-0 right-0 -mt-8 -mr-8 w-32 h-32 bg-primary/20 rounded-full blur-2xl"></div>
+          <div id="total-balance-glow" class="absolute top-0 right-0 -mt-8 -mr-8 w-32 h-32 bg-primary/20 rounded-full blur-2xl"></div>
           <div class="flex justify-between items-start z-10">
             <div>
               <h2 class="text-slate-400 text-sm font-medium mb-1">Saldo Total</h2>
@@ -383,6 +383,7 @@
           <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 pr-6 w-full">
             <select id="sort-transactions"
               class="shrink-0 bg-slate-800/80 border border-slate-700 text-slate-300 text-xs rounded-lg px-2 py-1.5 focus:ring-1 focus:ring-primary outline-none">
+              <option value="alpha-income-first" selected>🔤 A-Z (Receitas 1º)</option>
               <option value="date-desc">⏱️ Data (Mais recentes)</option>
               <option value="date-asc">⏱️ Data (Mais antigas)</option>
               <option value="value-desc">💰 Valor (Maior)</option>
@@ -1324,10 +1325,12 @@
                 <li>Use o <strong class="text-white">filtro de Cartões</strong> (💳) para ver apenas despesas de um
                   cartão
                   específico.</li>
-                <li><strong class="text-white">Ordenação:</strong> Use o seletor ⏱️ para ordenar por <strong
-                    class="text-white">Data</strong> (mais recentes ou mais antigas), <strong
-                    class="text-white">Valor</strong> (maior ou menor) ou <strong class="text-white">Alfabético</strong>
-                  (A-Z ou Z-A).</li>
+                <li><strong class="text-white">Ordenação:</strong> Por padrão, as transações são listadas em <strong
+                    class="text-white">ordem alfabética com as receitas primeiro</strong> (🔤 A-Z Receitas 1º). Use o
+                  seletor para alternar para <strong class="text-white">Data</strong> (mais recentes ou mais antigas),
+                  <strong class="text-white">Valor</strong> (maior ou menor), <strong
+                    class="text-white">Alfabético</strong> (A-Z ou Z-A) ou <strong
+                    class="text-white">Compartilhadas</strong>.</li>
                 <li><strong class="text-white">Filtros Rápidos:</strong> Toque nos chips para filtrar por:
                   <ul class="ml-4 mt-1 space-y-1 list-disc">
                     <li><strong class="text-white">Hoje</strong> — apenas transações do dia atual.</li>
