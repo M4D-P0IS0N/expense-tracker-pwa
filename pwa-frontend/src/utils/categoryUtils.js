@@ -4,6 +4,7 @@ export const FIXED_CATEGORY_EMOJIS = {
   'Aleatoriedades': '🪤',
   'Assinaturas': '🎞️',
   'Bem estar/Casa': '🆙',
+  'Benefícios, Bônus e 13º': '💎',
   'Carro': '🚗',
   'Comida': '🍕',
   'Contas de casa': '🏠',
@@ -14,6 +15,7 @@ export const FIXED_CATEGORY_EMOJIS = {
   'Mercado': '🛒',
   'Médico': '🩺',
   'Peçanha': '🐶',
+  'Pix e Transferências': '📫',
   'Presente': '🎁',
   'Salário': '💰',
   'Geral': '🏷️',
@@ -32,8 +34,8 @@ const CATEGORY_ALIASES = {
   'Streaming': 'Assinaturas',
 };
 
-// Regex matching unicode emojis using ES2018 Unicode Property Escapes and variation selectors
-const EMOJI_REGEX = /(?:[\u{FE00}-\u{FE0F}\u{200D}]|\p{Extended_Pictographic}|\p{Emoji_Component}|\p{Emoji_Presentation}|\p{Emoji})+/gu;
+// Regex matching unicode emojis without stripping plain ASCII digits (e.g. "13º")
+const EMOJI_REGEX = /(?:[0-9#*]\u{FE0F}?\u{20E3}|\p{Regional_Indicator}{2}|(?:\p{Extended_Pictographic}|\p{Emoji_Presentation})(?:[\u{FE00}-\u{FE0F}\p{Emoji_Modifier}]|\u{200D}(?:\p{Extended_Pictographic}|\p{Emoji_Presentation}))*)+/gu;
 
 const NORMALIZED_CATEGORY_CACHE = new Map();
 const MAX_CATEGORY_CACHE_SIZE = 256;
