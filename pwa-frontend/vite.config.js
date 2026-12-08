@@ -8,6 +8,7 @@ export default defineConfig({
             input: {
                 main: resolve(__dirname, 'index.html'),
                 login: resolve(__dirname, 'login.html'),
+                demo: resolve(__dirname, 'demo/index.html'),
             },
         },
     },

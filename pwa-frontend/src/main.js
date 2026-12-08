@@ -28,6 +28,8 @@ import { selectGroupedTransactionsForDeletion } from './utils/installmentDeletio
 import { parseBrazilianCurrency } from './utils/currencyParser.js';
 import { showNotification } from './ui/notificationToast.js';
 import { initThemeManager } from './modules/ThemeManager.js';
+import { accountStorage } from './services/accountStorage.js';
+import { clearDemoSessionStorage, DEMO_DISPLAY_NAME, isDemoMode } from './demo/demoMode.js';
 
 import { normalizeCategory } from './utils/categoryUtils.js';
 
@@ -241,6 +243,49 @@ const transactionListElements = {
   parseBrazilianCurrency,
 };
 
+function mountDemoPortfolioBanner() {
+  if (document.getElementById('demo-portfolio-banner')) return;
+  const headerEl = document.querySelector('header');
+  if (!headerEl || !headerEl.parentElement) return;
+
+  const banner = document.createElement('div');
+  banner.id = 'demo-portfolio-banner';
+  banner.setAttribute('role', 'status');
+  banner.className = 'w-full z-30 border-b border-indigo-400/25 bg-indigo-950/90 text-indigo-100 backdrop-blur-md';
+  banner.innerHTML = `
+    <div class="max-w-3xl mx-auto px-4 py-2 flex items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="material-symbols-outlined text-indigo-300 shrink-0" style="font-size: 16px;">science</span>
+        <span class="truncate">
+          <strong class="font-bold">Modo Portfólio</strong>
+          <span class="text-indigo-200/90"> • Dados fictícios — explore, edite e teste à vontade</span>
+        </span>
+      </div>
+      <button type="button" id="demo-reset-btn"
+        class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-500/25 hover:bg-indigo-500/40 text-white border border-indigo-400/40 transition flex items-center gap-1"
+        title="Restaurar dados fictícios iniciais">
+        <span class="material-symbols-outlined" style="font-size: 14px;">restart_alt</span>
+        Resetar
+      </button>
+    </div>
+  `;
+
+  headerEl.parentElement.insertBefore(banner, headerEl);
+
+  const syncLabel = document.querySelector('#total-balance-card .text-accent-green:last-child');
+  if (syncLabel && syncLabel.textContent.trim() === 'Sync') {
+    syncLabel.textContent = 'Demo';
+  }
+
+  const resetBtn = document.getElementById('demo-reset-btn');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      clearDemoSessionStorage();
+      window.location.reload();
+    });
+  }
+}
+
 // --- Initialization ---
 async function initializeApp() {
 
@@ -253,8 +298,14 @@ async function initializeApp() {
 
   // --- Populate user display name ---
   if (userDisplayNameEl && session.user) {
+    const savedDisplayName = accountStorage.getItem('userDisplayName');
     const emailPrefix = session.user.email?.split('@')[0] || 'Meu Perfil';
-    userDisplayNameEl.textContent = emailPrefix;
+    userDisplayNameEl.textContent = savedDisplayName || (isDemoMode() ? DEMO_DISPLAY_NAME : emailPrefix);
+  }
+
+  // --- Portfolio Demo Banner (strictly in ?demo=1 mode) ---
+  if (isDemoMode()) {
+    mountDemoPortfolioBanner();
   }
 
   // Set default date

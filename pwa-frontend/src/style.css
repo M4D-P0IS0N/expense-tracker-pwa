@@ -150,6 +150,35 @@ body {
 }
 
 /* Header & Dropdowns */
+[data-theme="schematic"] #demo-portfolio-banner {
+  background-color: #ffffff !important;
+  color: #111111 !important;
+  border-bottom: 1.5px solid #111111 !important;
+  backdrop-filter: none !important;
+}
+
+[data-theme="schematic"] #demo-portfolio-banner span,
+[data-theme="schematic"] #demo-portfolio-banner strong,
+[data-theme="schematic"] #demo-portfolio-banner .material-symbols-outlined {
+  color: #111111 !important;
+}
+
+[data-theme="schematic"] #demo-reset-btn {
+  background-color: #ffffff !important;
+  color: #111111 !important;
+  border: 1px solid #111111 !important;
+  border-radius: 4px !important;
+}
+
+[data-theme="schematic"] #demo-reset-btn:hover {
+  background-color: #111111 !important;
+  color: #f5f6f8 !important;
+}
+
+[data-theme="schematic"] #demo-reset-btn:hover .material-symbols-outlined {
+  color: #f5f6f8 !important;
+}
+
 [data-theme="schematic"] #total-balance-aura,
 [data-theme="schematic"] #total-balance-glow {
   display: none !important;

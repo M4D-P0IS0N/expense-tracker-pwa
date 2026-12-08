@@ -1,8 +1,17 @@
 import { AuthService } from './services/AuthService.js';
 import { supabase } from './services/supabaseClient.js';
-import { setStorageAccount, migrateLegacyStorage } from './services/accountStorage.js';
+import { accountStorage, setStorageAccount, migrateLegacyStorage } from './services/accountStorage.js';
+import { DEMO_USER_ID, isDemoMode } from './demo/demoMode.js';
+import { seedDemoAccountStorage } from './demo/demoSupabaseClient.js';
 
 async function start() {
+  if (isDemoMode()) {
+    setStorageAccount(DEMO_USER_ID);
+    seedDemoAccountStorage(accountStorage);
+    await import('./main.js');
+    return;
+  }
+
   const session = await AuthService.getSession();
   const userId = session?.user?.id;
   if (!userId) {

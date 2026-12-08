@@ -23,6 +23,7 @@ Track expenses, set budgets, grow your avatar — all from your phone's home scr
 | 🎮 **RPG Gamification** | Choose your avatar's gender and evolve (Peasant → Commoner → Noble → Ruler) by earning XP for financial actions |
 | 📝 **Notebook** | Built-in note-taking with a line-diff viewer for tracking changes |
 | 🔐 **Authentication** | Secure email/password auth with session persistence via Supabase |
+| 🧪 **Portfolio Demo Sandbox** | Shareable direct-link `/demo/` route pre-populated with 12 months of fictional data running fully in isolated browser `sessionStorage` (zero Supabase calls, zero login required) |
 | 📱 **PWA Ready** | Installable on iOS and Android — cached shell; cloud transactions require a connection |
 | 🔒 **Row Level Security** | Each user's data is isolated at the database level |
 

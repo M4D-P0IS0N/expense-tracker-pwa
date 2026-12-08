@@ -1,4 +1,5 @@
 import { accountStorage, getStorageAccount } from '../services/accountStorage.js';
+import { isDemoMode } from '../demo/demoMode.js';
 
 /**
  * ThemeManager.js
@@ -13,6 +14,7 @@ function readSavedTheme() {
     const scopedTheme = accountStorage.getItem(STORAGE_KEY);
     if (scopedTheme) return scopedTheme;
   }
+  if (isDemoMode()) return 'default';
   return (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY)) || 'default';
 }
 
@@ -20,7 +22,7 @@ function persistTheme(themeName) {
   if (getStorageAccount()) {
     accountStorage.setItem(STORAGE_KEY, themeName);
   }
-  if (typeof localStorage !== 'undefined') {
+  if (!isDemoMode() && typeof localStorage !== 'undefined') {
     localStorage.setItem(STORAGE_KEY, themeName);
   }
 }

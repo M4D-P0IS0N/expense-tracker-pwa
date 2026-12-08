@@ -1,4 +1,5 @@
 import { accountStorage } from '../services/accountStorage.js';
+import { clearDemoSessionStorage, isDemoMode } from '../demo/demoMode.js';
 export function initProfileOnboardingManager({
   gamificationService,
   authService,
@@ -141,6 +142,10 @@ export function initProfileOnboardingManager({
   function ensureRpgButtons() {
     if (document.getElementById('rpg-logout-btn')) return;
 
+    const demoActive = isDemoMode();
+    const actionLabel = demoActive ? 'Reiniciar Dados Demo' : 'Sair da Conta';
+    const actionIcon = demoActive ? 'restart_alt' : 'logout';
+
     const buttonsWrapper = document.createElement('div');
     buttonsWrapper.className = 'mt-4 pt-4 border-t border-slate-700 space-y-3';
     buttonsWrapper.innerHTML = `
@@ -148,7 +153,7 @@ export function initProfileOnboardingManager({
         <span class="material-symbols-outlined">help</span> Dúvidas
       </button>
       <button id="rpg-logout-btn" class="w-full bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/20 font-bold py-3 rounded-xl transition flex items-center justify-center gap-2">
-        <span class="material-symbols-outlined">logout</span> Sair da Conta
+        <span class="material-symbols-outlined">${actionIcon}</span> ${actionLabel}
       </button>
     `;
     achievementsGrid.parentElement.appendChild(buttonsWrapper);
@@ -160,6 +165,11 @@ export function initProfileOnboardingManager({
 
     document.getElementById('rpg-logout-btn').addEventListener('click', async () => {
       const logoutButton = document.getElementById('rpg-logout-btn');
+      if (isDemoMode()) {
+        clearDemoSessionStorage();
+        window.location.reload();
+        return;
+      }
       try {
         logoutButton.innerHTML = '<span class="material-symbols-outlined animate-spin">progress_activity</span> Saindo...';
         await authService.signOut();
