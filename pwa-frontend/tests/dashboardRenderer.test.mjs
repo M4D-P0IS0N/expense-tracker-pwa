@@ -12,6 +12,7 @@ import {
   computeMonthlyPulse,
   computeNetWorthBreakdown,
   computePaymentBreakdown,
+  getPreviousMonthPeriods,
 } from "../src/utils/dashboardAnalytics.js";
 
 describe("Dashboard Renderer Category Grouping", () => {
@@ -169,25 +170,73 @@ describe("Dashboard Renderer Category Grouping", () => {
     }
   });
 
-  it("should compute executive pulse, net worth split, bill-relief milestones and interactive donut/card actions", async () => {
+  it("should compute history-based monthly forecast, credit-card-only breakdown, exact 1-to-1 SVG donut and opaque composition popover", async () => {
+    const prevPeriods = getPreviousMonthPeriods(2026, 1, 3);
+    assert.deepStrictEqual(prevPeriods, [
+      { year: 2025, month: 12 },
+      { year: 2025, month: 11 },
+      { year: 2025, month: 10 },
+    ]);
+
+    const historicalMonthsTransactions = [
+      [
+        { amount: 1200, type: "Expense", category: "🏠 Casa" },
+        { amount: 400, type: "Expense", category: "🛒 Mercado" },
+        { amount: 250, type: "Expense", category: "🎮 Lazer" },
+      ],
+      [
+        { amount: 1400, type: "Expense", category: "🏠 Casa" },
+        { amount: 600, type: "Expense", category: "🛒 Mercado" },
+      ],
+      [
+        { amount: 1300, type: "Expense", category: "🏠 Casa" },
+        { amount: 500, type: "Expense", category: "🛒 Mercado" },
+      ],
+    ];
+
+    // Current month: Casa not yet logged (avg 1300), Mercado partially logged (200 vs avg 500 -> 300 pending),
+    // Lazer only appeared in 1 of 3 months so it is NOT habitual.
     const pulse = computeMonthlyPulse({
       income: 6000,
       totalExpense: 2400,
       expenses: [
-        { amount: 1400, type: "Expense", is_recurring: true },
-        { amount: 600, type: "Expense", total_installments: 5, installment_number: 2 },
-        { amount: 400, type: "Expense" },
+        { amount: 1400, type: "Expense", category: "🚗 Carro", is_recurring: true },
+        { amount: 600, type: "Expense", category: "📱 Eletrônicos", total_installments: 5, installment_number: 2 },
+        { amount: 200, type: "Expense", category: "🛒 Mercado" },
+        { amount: 200, type: "Expense", category: "🍕 Comida" },
       ],
+      historicalMonthsTransactions,
       selectedMonth: 7,
       selectedYear: 2026,
       now: new Date("2026-07-15T12:00:00Z"),
     });
 
-    assert.strictEqual(pulse.currentDay, 15);
-    assert.strictEqual(pulse.remainingDays, 16);
-    assert.strictEqual(pulse.safeDailyAllowance, (6000 - 2400) / 16);
+    assert.strictEqual(pulse.isCurrentMonth, true);
+    assert.strictEqual(pulse.isClosedPastMonth, false);
+    assert.strictEqual(pulse.activeHistoricalMonthCount, 3);
+    assert.strictEqual(pulse.estimatedPendingTotal, 1600);
+    assert.strictEqual(pulse.forecast, 4000);
+    assert.strictEqual(pulse.pendingCategories.length, 2);
+    assert.strictEqual(pulse.pendingCategories[0].name, "Casa");
+    assert.strictEqual(pulse.pendingCategories[0].missingEstimate, 1300);
+    assert.strictEqual(pulse.pendingCategories[1].name, "Mercado");
+    assert.strictEqual(pulse.pendingCategories[1].missingEstimate, 300);
     assert.strictEqual(pulse.savingsRatePct, 60);
     assert.strictEqual(Math.round(pulse.rigidityPct), 83);
+
+    // Closed past month must NOT add pending historical estimates
+    const pastPulse = computeMonthlyPulse({
+      income: 6000,
+      totalExpense: 1800,
+      expenses: [{ amount: 1800, type: "Expense", category: "🚗 Carro" }],
+      historicalMonthsTransactions,
+      selectedMonth: 5,
+      selectedYear: 2026,
+      now: new Date("2026-07-15T12:00:00Z"),
+    });
+    assert.strictEqual(pastPulse.isClosedPastMonth, true);
+    assert.strictEqual(pastPulse.estimatedPendingTotal, 0);
+    assert.strictEqual(pastPulse.forecast, 1800);
 
     const split = computeNetWorthBreakdown(10000, 3500);
     assert.strictEqual(split.freeBalance, 6500);
@@ -210,17 +259,23 @@ describe("Dashboard Renderer Category Grouping", () => {
     assert.strictEqual(future.nextRelief.reliefMonthLabel, "SET/2026");
     assert.strictEqual(future.nextRelief.freedAmount, 500);
 
+    // Credit-card-only breakdown (excludes non-credit expenses and compares cards against each other)
     const payments = computePaymentBreakdown(
       [
         { amount: 600, type: "Expense", credit_card_name: "Nubank", total_installments: 3, installment_number: 1 },
+        { amount: 200, type: "Expense", credit_card_name: "Itaú" },
         { amount: 400, type: "Expense" },
       ],
-      1000,
+      1200,
       false
     );
-    assert.strictEqual(payments.creditSharePct, 60);
-    assert.strictEqual(payments.directSharePct, 40);
+    assert.strictEqual(payments.creditTotal, 800);
+    assert.strictEqual(payments.cards.length, 2);
+    assert.strictEqual(payments.cards[0].name, "Nubank");
+    assert.strictEqual(payments.cards[0].percentOfCredit, 75);
     assert.strictEqual(payments.cards[0].installmentSharePct, 100);
+    assert.strictEqual(payments.cards[1].name, "Itaú");
+    assert.strictEqual(payments.cards[1].percentOfCredit, 25);
 
     const dom = new JSDOM(`
       <div id="dash-cat-view-toggle">
@@ -230,13 +285,14 @@ describe("Dashboard Renderer Category Grouping", () => {
       </div>
       <div id="dash-categories-visual"></div>
       <div id="dash-categories"></div>
+      <div id="dash-cards-total-badge"></div>
       <div id="dash-credit-cards"></div>
       <div id="dash-future-expenses"></div>
       <div id="dash-forecast" class="text-white"></div>
       <div id="dash-daily-expense" class="hidden"></div>
       <div id="dash-pacing-badge"></div>
       <div id="dash-burn-fill"></div>
-      <div id="dash-calendar-marker"></div>
+      <div id="dash-burn-pending-fill"></div>
       <div id="dash-burn-caption"></div>
       <div id="dash-safe-allowance"></div>
       <div id="dash-kpi-savings-rate"></div>
@@ -260,10 +316,18 @@ describe("Dashboard Renderer Category Grouping", () => {
 
     try {
       let clickedCard = null;
+      // 8 distinct categories to verify 1-to-1 donut parity (zero hidden "Outras" slice)
       await renderDashboardSection({
         transactions: [
           { description: "Salário", amount: 5000, type: "Income", category: "💰 Salário", date: "2026-07-05" },
-          { description: "Uber", amount: 120, type: "Expense", category: "🚗 Carro", subcategory: "App", credit_card_name: "Nubank", date: "2026-07-10" },
+          { description: "Uber", amount: 300, type: "Expense", category: "🚗 Carro", subcategory: "App", credit_card_name: "Nubank", date: "2026-07-10" },
+          { description: "Aluguel", amount: 250, type: "Expense", category: "🏠 Casa", date: "2026-07-02" },
+          { description: "Mercado", amount: 200, type: "Expense", category: "🛒 Mercado", credit_card_name: "Itaú", date: "2026-07-03" },
+          { description: "Almoço", amount: 150, type: "Expense", category: "🍕 Comida", date: "2026-07-04" },
+          { description: "Farmácia", amount: 120, type: "Expense", category: "💊 Saúde", date: "2026-07-06" },
+          { description: "Cinema", amount: 90, type: "Expense", category: "🎮 Lazer", date: "2026-07-07" },
+          { description: "Curso", amount: 70, type: "Expense", category: "📚 Educação", date: "2026-07-08" },
+          { description: "Petshop", amount: 50, type: "Expense", category: "🐾 Pet", date: "2026-07-09" },
         ],
         budgetService: { getBudget: (c) => (c === "Carro" ? 100 : 0) },
         transactionService: { getTransactions: async () => [], getNetWorth: async () => 4000 },
@@ -282,9 +346,18 @@ describe("Dashboard Renderer Category Grouping", () => {
         onSelectCardFilter: (card) => { clickedCard = card; },
       });
 
-      // SVG Donut rendered
-      const donutSegments = dom.window.document.querySelectorAll(".dash-donut-segment");
-      assert.strictEqual(donutSegments.length, 1);
+      // Exact SVG <path> Donut segments match legend pills and category rows 1-to-1 (all 8, no "Outras")
+      const donutSegments = dom.window.document.querySelectorAll("path.dash-donut-segment");
+      const legendPills = dom.window.document.querySelectorAll("[data-donut-legend]");
+      const categoryRows = dom.window.document.querySelectorAll(".dash-category-item");
+      assert.strictEqual(donutSegments.length, 8);
+      assert.strictEqual(legendPills.length, 8);
+      assert.strictEqual(categoryRows.length, 8);
+      assert.strictEqual(dom.window.document.querySelector('[data-donut-cat="Outras"]'), null);
+
+      // Opaque popover class present inside bar .group
+      const popover = dom.window.document.querySelector(".group .dash-composition-popover.invisible");
+      assert.ok(popover, "opaque composition popover should be rendered inside bar .group");
 
       // Accordion toggles .is-open cleanly
       const toggleBtn = dom.window.document.querySelector(".dash-subcat-toggle");
@@ -292,6 +365,13 @@ describe("Dashboard Renderer Category Grouping", () => {
       assert.strictEqual(collapseEl.classList.contains("is-open"), false);
       toggleBtn.click();
       assert.strictEqual(collapseEl.classList.contains("is-open"), true);
+
+      // Credit-card-only panel shows total credit badge (300 + 200 = 500), compares cards to each other (60% / 40%) and omits Pix/Débito bar
+      assert.match(dom.window.document.getElementById("dash-cards-total-badge").textContent, /500,00/);
+      const cardsText = dom.window.document.getElementById("dash-credit-cards").textContent;
+      assert.doesNotMatch(cardsText, /Pix|Débito/i);
+      assert.match(cardsText, /\(60%\)/);
+      assert.match(cardsText, /\(40%\)/);
 
       // Card jump callback triggers on click
       const cardRow = dom.window.document.querySelector("[data-card-jump='Nubank']");

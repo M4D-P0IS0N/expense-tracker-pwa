@@ -789,7 +789,7 @@ body {
 }
 
 .dash-stagger-enter {
-  animation: dashStaggerIn 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: dashStaggerIn 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   animation-delay: var(--dash-stagger-delay, 0ms);
 }
 
@@ -843,24 +843,64 @@ body {
   min-height: 0;
 }
 
-/* Interactive SVG Donut Ring Transitions */
+/* Interactive SVG Donut Sector Transitions */
 .dash-donut-segment {
-  transition: stroke-width 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  transform-box: view-box;
+  transform-origin: 56px 56px;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
   cursor: pointer;
 }
 
 .dash-donut-segment.is-highlighted {
-  stroke-width: 13.5;
+  transform: scale(1.055);
 }
 
 .dash-donut-segment.is-dimmed {
-  opacity: 0.3;
+  opacity: 0.28;
+}
+
+.dash-donut-pill.is-pill-highlighted {
+  border-color: rgba(129, 140, 248, 0.8);
+  background-color: rgba(30, 41, 59, 0.95);
+}
+
+/* Stacking context safety: elevate hovered/focused category row & keep popover 100% opaque */
+.dash-category-item,
+.dash-ranking-row {
+  position: relative;
+  z-index: 1;
+}
+
+.dash-category-item:hover,
+.dash-category-item:focus-within,
+.dash-ranking-row:hover,
+.dash-ranking-row:focus-within {
+  z-index: 50;
 }
 
 .dash-category-item.is-row-highlighted {
-  border-color: rgba(99, 102, 241, 0.65);
-  background-color: rgba(30, 41, 59, 0.78);
-  transform: translate3d(2px, 0, 0);
+  border-color: rgba(129, 140, 248, 0.75);
+  background-color: rgba(30, 41, 59, 0.85);
+}
+
+.dash-composition-popover {
+  background-color: #0f172a !important;
+  opacity: 0;
+  z-index: 60 !important;
+  box-shadow: 0 22px 44px rgba(2, 6, 23, 0.85);
+}
+
+.group:hover > .dash-composition-popover,
+.group:focus-within > .dash-composition-popover {
+  opacity: 1 !important;
+}
+
+.dash-pending-bar {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(251, 191, 36, 0.55) 0 4px,
+    rgba(251, 191, 36, 0.2) 4px 8px
+  );
 }
 
 .dash-goal-ring-fill {
@@ -898,9 +938,32 @@ body {
   border-radius: 3px !important;
 }
 
-[data-theme="schematic"] .dash-donut-pill:hover {
+[data-theme="schematic"] .dash-donut-pill:hover,
+[data-theme="schematic"] .dash-donut-pill.is-pill-highlighted {
   background-color: #111111 !important;
   color: #f5f6f8 !important;
+}
+
+[data-theme="schematic"] .dash-donut-pill.is-pill-highlighted span {
+  color: #f5f6f8 !important;
+}
+
+[data-theme="schematic"] .dash-composition-popover {
+  background-color: #ffffff !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 4px 4px 0px #111111 !important;
+  color: #111111 !important;
+}
+
+[data-theme="schematic"] #dash-burn-pending-fill {
+  background-image: repeating-linear-gradient(45deg, rgba(17, 17, 17, 0.3) 0 2px, #ffffff 2px 6px) !important;
+  background-color: #ffffff !important;
+}
+
+[data-theme="schematic"] #dash-cards-total-badge {
+  background-color: #ffffff !important;
+  color: #111111 !important;
+  border: 1px solid #111111 !important;
 }
 
 [data-theme="schematic"] .dash-donut-track,

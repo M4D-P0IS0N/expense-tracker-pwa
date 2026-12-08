@@ -5,43 +5,55 @@ import { addUtcMonthsToParts, parseUtcDateParts } from './dateUtils.js';
 const MONTH_SHORT_UPPER = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 
 /**
- * Computes executive pulse metrics: burn-rate thermometer, projected close, safe daily allowance,
- * savings rate, average ticket, and budget rigidity.
+ * Returns the { year, month } descriptors for the `count` months immediately preceding (year, month).
+ */
+export function getPreviousMonthPeriods(year, month, count = 3) {
+  const result = [];
+  let y = parseInt(year, 10);
+  let m = parseInt(month, 10);
+  for (let i = 0; i < count; i += 1) {
+    m -= 1;
+    if (m < 1) {
+      m = 12;
+      y -= 1;
+    }
+    result.push({ year: y, month: m });
+  }
+  return result;
+}
+
+/**
+ * Computes a history-aware monthly expense forecast suited for batch expense entry.
+ * Detects habitual categories present across previous months (up to 3 months) and estimates
+ * remaining pending spend for categories whose current-month total is still below their historical average.
  */
 export function computeMonthlyPulse({
   income = 0,
   totalExpense = 0,
   expenses = [],
+  historicalMonthsTransactions = [],
   isSplitByTwoEnabled = false,
   selectedMonth,
   selectedYear,
   now = new Date(),
 }) {
-  const daysInMonth = new Date(Date.UTC(selectedYear, selectedMonth, 0)).getUTCDate();
-  const isCurrentMonth = selectedMonth === now.getMonth() + 1 && selectedYear === now.getFullYear();
-  const currentDay = isCurrentMonth ? Math.min(daysInMonth, Math.max(1, now.getDate())) : daysInMonth;
-  const remainingDays = isCurrentMonth ? Math.max(0, daysInMonth - currentDay) : 0;
-  const monthProgressPct = daysInMonth > 0 ? Math.round((currentDay / daysInMonth) * 100) : 100;
-
-  const dailyAverage = currentDay > 0 ? totalExpense / currentDay : 0;
-  const forecast = isCurrentMonth ? dailyAverage * daysInMonth : totalExpense;
-  const netBalance = income - totalExpense;
-  const savingsRatePct = income > 0 ? ((income - totalExpense) / income) * 100 : null;
-  const consumedIncomePct = income > 0 ? (totalExpense / income) * 100 : totalExpense > 0 ? 100 : 0;
-
-  const safeDailyAllowance = isCurrentMonth && remainingDays > 0 && income > totalExpense
-    ? (income - totalExpense) / remainingDays
-    : isCurrentMonth && remainingDays > 0 && income > 0
-      ? 0
-      : null;
+  const currentNowYear = now.getFullYear();
+  const currentNowMonth = now.getMonth() + 1;
+  const isClosedPastMonth = selectedYear < currentNowYear || (selectedYear === currentNowYear && selectedMonth < currentNowMonth);
+  const isCurrentMonth = selectedMonth === currentNowMonth && selectedYear === currentNowYear;
 
   let recurringAmount = 0;
   let installmentAmount = 0;
   let activeCount = 0;
+  const currentCategoryTotals = {};
 
   expenses.forEach((tx) => {
     const amt = getEffectiveTransactionAmount(tx, isSplitByTwoEnabled);
-    if (amt > 0) activeCount += 1;
+    if (amt > 0) {
+      activeCount += 1;
+      const norm = normalizeCategory(tx.category);
+      currentCategoryTotals[norm.name] = (currentCategoryTotals[norm.name] || 0) + amt;
+    }
     if (tx.is_recurring) {
       recurringAmount += amt;
     } else if ((tx.total_installments || 1) > 1) {
@@ -49,42 +61,118 @@ export function computeMonthlyPulse({
     }
   });
 
+  // Analyze up to 3 previous months for habitual category patterns
+  const categoryHistory = new Map();
+  let activeHistoricalMonthCount = 0;
+  let totalHistoricalExpenseSum = 0;
+
+  (Array.isArray(historicalMonthsTransactions) ? historicalMonthsTransactions : []).forEach((monthTxs) => {
+    if (!Array.isArray(monthTxs) || monthTxs.length === 0) return;
+
+    const monthCatTotals = new Map();
+    let monthTotalExp = 0;
+
+    monthTxs.forEach((tx) => {
+      if (tx.type !== 'Expense') return;
+      const amt = getEffectiveTransactionAmount(tx, isSplitByTwoEnabled);
+      if (amt <= 0) return;
+      monthTotalExp += amt;
+      const norm = normalizeCategory(tx.category);
+      const prev = monthCatTotals.get(norm.name) || { amount: 0, emoji: norm.emoji };
+      prev.amount += amt;
+      monthCatTotals.set(norm.name, prev);
+    });
+
+    if (monthTotalExp <= 0) return;
+    activeHistoricalMonthCount += 1;
+    totalHistoricalExpenseSum += monthTotalExp;
+
+    monthCatTotals.forEach((entry, catName) => {
+      if (!categoryHistory.has(catName)) {
+        categoryHistory.set(catName, { name: catName, emoji: entry.emoji, sum: 0, monthsPresent: 0 });
+      }
+      const stat = categoryHistory.get(catName);
+      stat.sum += entry.amount;
+      stat.monthsPresent += 1;
+    });
+  });
+
+  const historicalMonthlyAvg = activeHistoricalMonthCount > 0
+    ? totalHistoricalExpenseSum / activeHistoricalMonthCount
+    : 0;
+
+  // A category is habitual if present in >=2 of the active historical months (or in the single available month)
+  const minMonthsForHabitual = activeHistoricalMonthCount >= 2 ? 2 : 1;
+  const pendingCategories = [];
+  let estimatedPendingTotal = 0;
+
+  if (!isClosedPastMonth && activeHistoricalMonthCount > 0) {
+    categoryHistory.forEach((stat) => {
+      if (stat.monthsPresent < minMonthsForHabitual) return;
+      const avgAmount = stat.sum / stat.monthsPresent;
+      const currentSpent = currentCategoryTotals[stat.name] || 0;
+      const missingEstimate = Math.max(0, avgAmount - currentSpent);
+      if (missingEstimate >= 1) {
+        estimatedPendingTotal += missingEstimate;
+        pendingCategories.push({
+          name: stat.name,
+          emoji: stat.emoji,
+          avgAmount,
+          currentSpent,
+          missingEstimate,
+        });
+      }
+    });
+    pendingCategories.sort((a, b) => b.missingEstimate - a.missingEstimate);
+  }
+
+  const forecast = isClosedPastMonth ? totalExpense : totalExpense + estimatedPendingTotal;
+  const netBalance = income - totalExpense;
+  const savingsRatePct = income > 0 ? ((income - totalExpense) / income) * 100 : null;
+  const consumedIncomePct = income > 0 ? (totalExpense / income) * 100 : totalExpense > 0 ? 100 : 0;
+  const forecastIncomePct = income > 0 ? (forecast / income) * 100 : forecast > 0 ? 100 : 0;
+  const deltaVsAvgPct = historicalMonthlyAvg > 0
+    ? ((forecast - historicalMonthlyAvg) / historicalMonthlyAvg) * 100
+    : null;
+
   const rigidityPct = totalExpense > 0 ? ((recurringAmount + installmentAmount) / totalExpense) * 100 : 0;
   const averageTicket = activeCount > 0 ? totalExpense / activeCount : 0;
 
   let pacingStatus = 'neutral';
   let pacingLabel = 'Sem movimentação';
-  if (income > 0 || totalExpense > 0) {
-    if (income <= 0 && totalExpense > 0) {
+  if (income > 0 || forecast > 0) {
+    if (income <= 0 && forecast > 0) {
       pacingStatus = 'warn';
-      pacingLabel = 'Sem receita lançada';
-    } else if (consumedIncomePct > 100) {
+      pacingLabel = activeHistoricalMonthCount > 0 ? `Base ${activeHistoricalMonthCount}m` : 'Sem receita';
+    } else if (forecastIncomePct > 100) {
       pacingStatus = 'over';
       pacingLabel = 'Acima da receita';
-    } else if (isCurrentMonth && consumedIncomePct > monthProgressPct + 12) {
-      pacingStatus = 'hot';
-      pacingLabel = 'Ritmo acelerado';
-    } else if (consumedIncomePct <= 75) {
-      pacingStatus = 'good';
-      pacingLabel = 'Ritmo controlado';
-    } else {
+    } else if (forecastIncomePct >= 85) {
       pacingStatus = 'warn';
       pacingLabel = 'Atenção ao teto';
+    } else if (deltaVsAvgPct !== null && deltaVsAvgPct > 15) {
+      pacingStatus = 'hot';
+      pacingLabel = 'Acima da média';
+    } else {
+      pacingStatus = 'good';
+      pacingLabel = 'Dentro do previsto';
     }
   }
 
   return {
-    daysInMonth,
     isCurrentMonth,
-    currentDay,
-    remainingDays,
-    monthProgressPct,
-    dailyAverage,
+    isClosedPastMonth,
     forecast,
+    registeredExpense: totalExpense,
+    estimatedPendingTotal,
+    pendingCategories,
+    historicalMonthlyAvg,
+    activeHistoricalMonthCount,
+    deltaVsAvgPct,
     netBalance,
     savingsRatePct,
     consumedIncomePct,
-    safeDailyAllowance,
+    forecastIncomePct,
     rigidityPct,
     averageTicket,
     activeCount,
@@ -226,39 +314,35 @@ export function computeFutureProjection({
 }
 
 /**
- * Computes credit card vs. direct (Pix/Debit/Cash) breakdown and per-card spot vs. installment split.
+ * Computes credit-card-only breakdown (comparing credit cards against each other).
  */
 export function computePaymentBreakdown(expenses = [], totalExpense = 0, isSplitByTwoEnabled = false) {
   const cardsMap = new Map();
   let creditTotal = 0;
-  let directTotal = 0;
 
   expenses.forEach((tx) => {
+    if (!tx.credit_card_name) return;
     const amt = getEffectiveTransactionAmount(tx, isSplitByTwoEnabled);
     if (amt <= 0) return;
 
-    if (tx.credit_card_name) {
-      const cardName = tx.credit_card_name.trim();
-      creditTotal += amt;
-      if (!cardsMap.has(cardName)) {
-        cardsMap.set(cardName, {
-          name: cardName,
-          amount: 0,
-          count: 0,
-          installmentAmount: 0,
-          spotAmount: 0,
-        });
-      }
-      const entry = cardsMap.get(cardName);
-      entry.amount += amt;
-      entry.count += 1;
-      if ((tx.total_installments || 1) > 1) {
-        entry.installmentAmount += amt;
-      } else {
-        entry.spotAmount += amt;
-      }
+    const cardName = tx.credit_card_name.trim();
+    creditTotal += amt;
+    if (!cardsMap.has(cardName)) {
+      cardsMap.set(cardName, {
+        name: cardName,
+        amount: 0,
+        count: 0,
+        installmentAmount: 0,
+        spotAmount: 0,
+      });
+    }
+    const entry = cardsMap.get(cardName);
+    entry.amount += amt;
+    entry.count += 1;
+    if ((tx.total_installments || 1) > 1) {
+      entry.installmentAmount += amt;
     } else {
-      directTotal += amt;
+      entry.spotAmount += amt;
     }
   });
 
@@ -271,14 +355,8 @@ export function computePaymentBreakdown(expenses = [], totalExpense = 0, isSplit
       installmentSharePct: card.amount > 0 ? Math.round((card.installmentAmount / card.amount) * 100) : 0,
     }));
 
-  const creditSharePct = totalExpense > 0 ? Math.round((creditTotal / totalExpense) * 100) : 0;
-  const directSharePct = totalExpense > 0 ? Math.max(0, 100 - creditSharePct) : 0;
-
   return {
     creditTotal,
-    directTotal,
-    creditSharePct,
-    directSharePct,
     cards,
   };
 }
@@ -341,7 +419,6 @@ export function computeMaterialCategoryVariations(currentExpenses = [], prevExpe
     }
   });
 
-  // Sort by material R$ change first (ignoring tiny R$ noise), tie-breaking by % change
   variations.sort((a, b) => {
     const materialDiff = Math.abs(b.absDelta) - Math.abs(a.absDelta);
     if (Math.abs(materialDiff) > 15) return materialDiff;

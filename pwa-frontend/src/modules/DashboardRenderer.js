@@ -16,6 +16,7 @@ import {
   computeMonthlyPulse,
   computeNetWorthBreakdown,
   computePaymentBreakdown,
+  getPreviousMonthPeriods,
 } from '../utils/dashboardAnalytics.js';
 import {
   animateBarsInContainer,
@@ -26,8 +27,9 @@ import {
 let currentCategoryViewMode = 'categories';
 const expandedCategories = new Set();
 
-const DONUT_COLORS_DEFAULT = [
-  '#6366f1', '#a855f7', '#ec4899', '#06b6d4', '#10b981', '#f59e0b', '#f97316', '#64748b',
+const DONUT_COLORS = [
+  '#6366f1', '#a855f7', '#ec4899', '#06b6d4', '#10b981', '#f59e0b',
+  '#f97316', '#3b82f6', '#ef4444', '#14b8a6', '#84cc16', '#8b5cf6',
 ];
 
 const monthNamesList = [
@@ -41,6 +43,48 @@ function formatAbsoluteCurrency(value) {
 
 function formatTooltipDate(dateString) {
   return formatDateBR(dateString, '--/--/----');
+}
+
+/**
+ * Generates an exact closed SVG annular sector <path> so pointer hit-testing is pixel-accurate
+ * with zero overlap or dasharray hit-box artifacts.
+ */
+function describeDonutSectorPath(cx, cy, outerR, innerR, startDeg, endDeg) {
+  const sweep = endDeg - startDeg;
+  if (sweep >= 359.5) {
+    // Full 360-degree ring using two 180-degree arcs (outer CW, inner CCW)
+    return [
+      `M ${cx} ${(cy - outerR).toFixed(2)}`,
+      `A ${outerR} ${outerR} 0 1 1 ${cx} ${(cy + outerR).toFixed(2)}`,
+      `A ${outerR} ${outerR} 0 1 1 ${cx} ${(cy - outerR).toFixed(2)} Z`,
+      `M ${cx} ${(cy - innerR).toFixed(2)}`,
+      `A ${innerR} ${innerR} 0 1 0 ${cx} ${(cy + innerR).toFixed(2)}`,
+      `A ${innerR} ${innerR} 0 1 0 ${cx} ${(cy - innerR).toFixed(2)} Z`,
+    ].join(' ');
+  }
+
+  const r0 = (startDeg * Math.PI) / 180;
+  const r1 = (endDeg * Math.PI) / 180;
+
+  const ox0 = cx + outerR * Math.cos(r0);
+  const oy0 = cy + outerR * Math.sin(r0);
+  const ox1 = cx + outerR * Math.cos(r1);
+  const oy1 = cy + outerR * Math.sin(r1);
+
+  const ix1 = cx + innerR * Math.cos(r1);
+  const iy1 = cy + innerR * Math.sin(r1);
+  const ix0 = cx + innerR * Math.cos(r0);
+  const iy0 = cy + innerR * Math.sin(r0);
+
+  const largeArc = sweep > 180 ? 1 : 0;
+
+  return [
+    `M ${ox0.toFixed(2)} ${oy0.toFixed(2)}`,
+    `A ${outerR} ${outerR} 0 ${largeArc} 1 ${ox1.toFixed(2)} ${oy1.toFixed(2)}`,
+    `L ${ix1.toFixed(2)} ${iy1.toFixed(2)}`,
+    `A ${innerR} ${innerR} 0 ${largeArc} 0 ${ix0.toFixed(2)} ${iy0.toFixed(2)}`,
+    'Z',
+  ].join(' ');
 }
 
 function buildCategoryTooltipMarkup(categoryTransactions, isSplitByTwoEnabled) {
@@ -68,7 +112,7 @@ function buildCategoryTooltipMarkup(categoryTransactions, isSplitByTwoEnabled) {
     .join('');
 }
 
-function renderCategoriesInteractiveDonut({ visualContainer, categories, totalExpense, dashCategories }) {
+function renderCategoriesInteractiveDonut({ visualContainer, categories, totalExpense, dashCategories, categoryColorMap }) {
   if (!visualContainer) return;
 
   const positiveCategories = categories.filter((c) => c.amount > 0);
@@ -80,40 +124,33 @@ function renderCategoriesInteractiveDonut({ visualContainer, categories, totalEx
 
   visualContainer.classList.remove('hidden');
 
-  const maxSlices = 6;
-  const topSlices = positiveCategories.slice(0, maxSlices);
-  const restAmount = positiveCategories.slice(maxSlices).reduce((sum, c) => sum + c.amount, 0);
-  const slices = restAmount > 0
-    ? [...topSlices, { name: 'Outras', emoji: '➕', amount: restAmount, percentOfTotal: Math.round((restAmount / totalExpense) * 100), isOther: true }]
-    : topSlices;
+  const cx = 56;
+  const cy = 56;
+  const outerR = 49;
+  const innerR = 35;
 
-  const radius = 42;
-  const circumference = 2 * Math.PI * radius;
-  let offsetAccumulator = 0;
-
-  const circlesSvg = slices
+  let currentAngleDeg = -90;
+  const pathsSvg = positiveCategories
     .map((slice, idx) => {
       const fraction = totalExpense > 0 ? slice.amount / totalExpense : 0;
-      const arcLength = Math.max(0, fraction * circumference);
-      const gapAdjust = slices.length > 1 ? Math.min(2.2, arcLength * 0.25) : 0;
-      const visibleArc = Math.max(0.5, arcLength - gapAdjust);
-      const dashOffset = -offsetAccumulator;
-      offsetAccumulator += arcLength;
-      const strokeColor = DONUT_COLORS_DEFAULT[idx % DONUT_COLORS_DEFAULT.length];
+      const sweepDeg = fraction * 360;
+      const gapDeg = positiveCategories.length > 1 ? Math.min(1.6, sweepDeg * 0.25) : 0;
+      const startDeg = currentAngleDeg + gapDeg / 2;
+      const endDeg = currentAngleDeg + sweepDeg - gapDeg / 2;
+      currentAngleDeg += sweepDeg;
 
-      return `<circle
+      const fillColor = categoryColorMap.get(slice.name) || DONUT_COLORS[idx % DONUT_COLORS.length];
+      const pathD = describeDonutSectorPath(cx, cy, outerR, innerR, startDeg, Math.max(startDeg + 0.4, endDeg));
+
+      return `<path
         class="dash-donut-segment"
         data-donut-cat="${escapeHtml(slice.name)}"
         data-donut-emoji="${escapeHtml(slice.emoji)}"
         data-donut-amount="${escapeHtml(formatCurrencyBRL(slice.amount))}"
         data-donut-pct="${slice.percentOfTotal}%"
-        cx="56" cy="56" r="${radius}"
-        fill="transparent"
-        stroke="${strokeColor}"
-        stroke-width="11"
-        stroke-dasharray="${visibleArc.toFixed(2)} ${circumference.toFixed(2)}"
-        stroke-dashoffset="${dashOffset.toFixed(2)}"
-        transform="rotate(-90 56 56)"
+        d="${pathD}"
+        fill="${fillColor}"
+        fill-rule="evenodd"
       />`;
     })
     .join('');
@@ -121,10 +158,10 @@ function renderCategoriesInteractiveDonut({ visualContainer, categories, totalEx
   const top3Sum = positiveCategories.slice(0, 3).reduce((acc, c) => acc + c.amount, 0);
   const top3Pct = totalExpense > 0 ? Math.round((top3Sum / totalExpense) * 100) : 0;
 
-  const legendPillsHtml = slices
-    .slice(0, 4)
+  // 1-to-1 parity: EVERY active category in the ring appears in the legend beside it
+  const legendPillsHtml = positiveCategories
     .map((slice, idx) => {
-      const color = DONUT_COLORS_DEFAULT[idx % DONUT_COLORS_DEFAULT.length];
+      const color = categoryColorMap.get(slice.name) || DONUT_COLORS[idx % DONUT_COLORS.length];
       return `
         <button type="button"
           data-donut-legend="${escapeHtml(slice.name)}"
@@ -143,12 +180,12 @@ function renderCategoriesInteractiveDonut({ visualContainer, categories, totalEx
     <div class="flex flex-col sm:flex-row items-center gap-4">
       <div class="relative w-28 h-28 shrink-0 flex items-center justify-center">
         <svg viewBox="0 0 112 112" class="w-28 h-28 overflow-visible" role="img" aria-label="Gráfico de distribuição de despesas por categoria">
-          <circle cx="56" cy="56" r="${radius}" fill="transparent" stroke="rgba(148,163,184,0.14)" stroke-width="11" class="dash-donut-track" />
-          ${circlesSvg}
+          <circle cx="${cx}" cy="${cy}" r="${(outerR + innerR) / 2}" fill="none" stroke="rgba(148,163,184,0.14)" stroke-width="${outerR - innerR}" class="dash-donut-track" />
+          ${pathsSvg}
         </svg>
         <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-2 pointer-events-none">
-          <span id="dash-donut-center-label" class="text-[9px] font-bold uppercase tracking-wider text-slate-400 truncate max-w-[74px]">Total</span>
-          <span id="dash-donut-center-val" class="dash-tabular text-[11px] font-extrabold text-white leading-tight mt-0.5">${escapeHtml(formatCurrencyBRL(totalExpense))}</span>
+          <span id="dash-donut-center-label" class="text-[9px] font-bold uppercase tracking-wider text-slate-400 truncate max-w-[66px]">Total</span>
+          <span id="dash-donut-center-val" class="dash-tabular text-[10.5px] font-extrabold text-white leading-tight mt-0.5">${escapeHtml(formatCurrencyBRL(totalExpense))}</span>
         </div>
       </div>
 
@@ -157,7 +194,7 @@ function renderCategoriesInteractiveDonut({ visualContainer, categories, totalEx
           <span><strong class="text-white">${positiveCategories.length}</strong> ${positiveCategories.length === 1 ? 'categoria ativa' : 'categorias ativas'}</span>
           <span>Top 3 concentram <strong class="text-white">${top3Pct}%</strong></span>
         </div>
-        <div class="grid grid-cols-2 gap-1.5">
+        <div class="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
           ${legendPillsHtml}
         </div>
       </div>
@@ -179,6 +216,11 @@ function renderCategoriesInteractiveDonut({ visualContainer, categories, totalEx
       }
     });
 
+    visualContainer.querySelectorAll('[data-donut-legend]').forEach((pill) => {
+      const pillCat = pill.getAttribute('data-donut-legend');
+      pill.classList.toggle('is-pill-highlighted', Boolean(catName && pillCat === catName));
+    });
+
     if (!catName && centerLabelEl && centerValEl) {
       centerLabelEl.textContent = 'Total';
       centerValEl.textContent = defaultTotalStr;
@@ -188,15 +230,15 @@ function renderCategoriesInteractiveDonut({ visualContainer, categories, totalEx
       dashCategories.querySelectorAll('.dash-category-item').forEach((row) => {
         const rowCat = row.getAttribute('data-category-row');
         row.classList.toggle('is-row-highlighted', Boolean(catName && rowCat === catName));
-        row.classList.toggle('opacity-55', Boolean(catName && rowCat !== catName));
       });
     }
   };
 
   visualContainer.querySelectorAll('.dash-donut-segment').forEach((seg) => {
     const cat = seg.getAttribute('data-donut-cat');
-    seg.addEventListener('mouseenter', () => highlightCategory(cat));
-    seg.addEventListener('mouseleave', () => highlightCategory(null));
+    seg.addEventListener('pointerenter', () => highlightCategory(cat));
+    seg.addEventListener('pointerleave', () => highlightCategory(null));
+    seg.addEventListener('click', () => highlightCategory(cat));
   });
 
   visualContainer.querySelectorAll('[data-donut-legend]').forEach((pill) => {
@@ -250,7 +292,7 @@ function renderSubcategoryRankingView({ dashCategories, visualContainer, expense
       const targetWidth = `${Math.max(item.percentOfTotal, 2)}%`;
 
       return `
-        <div class="dash-ranking-row p-2.5 rounded-xl bg-slate-800/35 border border-slate-700/50 transition-all">
+        <div class="dash-ranking-row relative p-2.5 rounded-xl bg-slate-800/35 border border-slate-700/50 transition-colors">
           <div class="flex items-center justify-between gap-2 mb-1.5">
             <span class="text-xs font-bold text-slate-300 flex items-center gap-1 min-w-0 truncate">
               <span class="text-[10px] font-mono text-slate-500 mr-0.5">#${itemIndex + 1}</span>
@@ -270,7 +312,7 @@ function renderSubcategoryRankingView({ dashCategories, visualContainer, expense
                 <div class="dash-anim-bar h-full bg-indigo-400 subcategory-ranking-bar rounded-full" data-target-width="${targetWidth}" style="width: 0%"></div>
               </div>
             </button>
-            <div class="invisible pointer-events-none absolute left-0 ${tooltipPositionClass} z-30 w-[min(22rem,calc(100vw-3rem))] max-w-sm rounded-2xl border border-slate-700 bg-slate-900/95 p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover:visible group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 group-focus-within:visible group-focus-within:pointer-events-auto group-focus-within:scale-100 group-focus-within:opacity-100 scale-95">
+            <div class="dash-composition-popover invisible pointer-events-none absolute left-0 ${tooltipPositionClass} z-50 w-[min(22rem,calc(100vw-3rem))] max-w-sm rounded-2xl border border-slate-600 bg-slate-900 p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover:visible group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 group-focus-within:visible group-focus-within:pointer-events-auto group-focus-within:scale-100 group-focus-within:opacity-100 scale-95">
               <div class="mb-2 flex items-center justify-between gap-3">
                 <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">Composição da subcategoria</p>
                 <p class="dash-tabular text-[11px] font-bold text-white">${formatAbsoluteCurrency(item.amount)}</p>
@@ -328,11 +370,22 @@ function renderCategoryBreakdown({
     return;
   }
 
+  // Assign deterministic 1-to-1 swatch colors shared across Donut, Legend, and Category List
+  const categoryColorMap = new Map();
+  let colorIdx = 0;
+  categories.forEach((cat) => {
+    if (cat.amount > 0) {
+      categoryColorMap.set(cat.name, DONUT_COLORS[colorIdx % DONUT_COLORS.length]);
+      colorIdx += 1;
+    }
+  });
+
   renderCategoriesInteractiveDonut({
     visualContainer,
     categories,
     totalExpense,
     dashCategories,
+    categoryColorMap,
   });
 
   const listFragment = document.createDocumentFragment();
@@ -347,6 +400,11 @@ function renderCategoryBreakdown({
       hasSubcategories,
       subcategories,
     } = category;
+
+    const swatchColor = categoryColorMap.get(normalizedCategoryName);
+    const swatchDotHtml = swatchColor
+      ? `<span class="dash-donut-swatch w-2 h-2 rounded-full shrink-0 mr-1.5 inline-block" style="background:${swatchColor}"></span>`
+      : '';
 
     const configuredBudget = budgetService.getBudget(normalizedCategoryName);
     let budgetWarning = '';
@@ -427,11 +485,12 @@ function renderCategoryBreakdown({
       : '';
 
     const wrapper = document.createElement('div');
-    wrapper.className = 'dash-category-item p-2.5 rounded-xl bg-slate-800/30 border border-slate-700/45 transition-all duration-200';
+    wrapper.className = 'dash-category-item relative p-2.5 rounded-xl bg-slate-800/30 border border-slate-700/45 transition-colors duration-200';
     wrapper.setAttribute('data-category-row', normalizedCategoryName);
     wrapper.innerHTML = `
       <div class="flex items-center justify-between gap-2 mb-1.5">
         <div class="text-xs font-bold text-slate-200 flex items-center flex-wrap gap-y-1 min-w-0">
+          ${swatchDotHtml}
           <span class="truncate">${escapeHtml(iconLabel)} ${escapeHtml(normalizedCategoryName)}</span>
           <span class="text-[10px] font-normal text-slate-500 ml-1.5">(${categoryTransactions.length}x)</span>
           ${budgetWarning}
@@ -448,7 +507,7 @@ function renderCategoryBreakdown({
             <div class="dash-anim-bar h-full ${barColor} rounded-full" data-target-width="${Math.max(progressPercent, amount > 0 ? 2 : 0)}%" style="width: 0%"></div>
           </div>
         </button>
-        <div class="invisible pointer-events-none absolute left-0 ${tooltipPositionClass} z-30 w-[min(22rem,calc(100vw-3rem))] max-w-sm rounded-2xl border border-slate-700 bg-slate-900/95 p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover:visible group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 group-focus-within:visible group-focus-within:pointer-events-auto group-focus-within:scale-100 group-focus-within:opacity-100 scale-95">
+        <div class="dash-composition-popover invisible pointer-events-none absolute left-0 ${tooltipPositionClass} z-50 w-[min(22rem,calc(100vw-3rem))] max-w-sm rounded-2xl border border-slate-600 bg-slate-900 p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover:visible group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 group-focus-within:visible group-focus-within:pointer-events-auto group-focus-within:scale-100 group-focus-within:opacity-100 scale-95">
           <div class="mb-2 flex items-center justify-between gap-3">
             <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">Composição da categoria</p>
             <p class="dash-tabular text-[11px] font-bold text-white">${formatAbsoluteCurrency(amount)}</p>
@@ -549,46 +608,31 @@ function syncCategoryViewToggleUI(toggleContainer, onModeChange) {
 
 function renderCreditCardBreakdown({
   dashCreditCards,
+  cardsTotalBadge,
   expenses,
   totalExpense,
   isSplitByTwoEnabled,
   onSelectCardFilter,
 }) {
-  const { creditTotal, directTotal, creditSharePct, directSharePct, cards } = computePaymentBreakdown(
+  const { creditTotal, cards } = computePaymentBreakdown(
     expenses,
     totalExpense,
     isSplitByTwoEnabled
   );
 
-  dashCreditCards.innerHTML = '';
-
-  if (totalExpense <= 0) {
-    dashCreditCards.innerHTML = '<div class="text-center text-slate-500 text-xs py-4">Nenhuma despesa registrada no período.</div>';
-    return;
+  if (cardsTotalBadge) {
+    if (creditTotal > 0) {
+      cardsTotalBadge.textContent = formatCurrencyBRL(creditTotal);
+      cardsTotalBadge.classList.remove('hidden');
+    } else {
+      cardsTotalBadge.classList.add('hidden');
+    }
   }
 
-  const methodSummaryHtml = `
-    <div class="p-2.5 rounded-xl bg-slate-900/45 border border-slate-700/60 space-y-1.5">
-      <div class="flex items-center justify-between text-[11px] font-semibold">
-        <span class="text-orange-300 flex items-center gap-1">
-          <span class="w-2 h-2 rounded-full bg-orange-500 inline-block"></span>
-          Crédito: <strong class="dash-tabular text-white">${escapeHtml(formatCurrencyBRL(creditTotal))}</strong> (${creditSharePct}%)
-        </span>
-        <span class="text-emerald-300 flex items-center gap-1">
-          À Vista/Pix: <strong class="dash-tabular text-white">${escapeHtml(formatCurrencyBRL(directTotal))}</strong> (${directSharePct}%)
-          <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-        </span>
-      </div>
-      <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden flex">
-        <div class="dash-anim-bar h-full bg-orange-500" data-target-width="${creditSharePct}%" style="width: 0%"></div>
-        <div class="dash-anim-bar h-full bg-emerald-500" data-target-width="${directSharePct}%" style="width: 0%"></div>
-      </div>
-    </div>
-  `;
+  dashCreditCards.innerHTML = '';
 
   if (cards.length === 0) {
-    dashCreditCards.innerHTML = methodSummaryHtml + '<div class="text-center text-slate-500 text-xs py-3">Nenhuma despesa vinculada a cartão de crédito neste mês.</div>';
-    animateBarsInContainer(dashCreditCards);
+    dashCreditCards.innerHTML = '<div class="text-center text-slate-500 text-xs py-4">Nenhuma despesa no cartão de crédito neste mês.</div>';
     return;
   }
 
@@ -611,11 +655,11 @@ function renderCreditCardBreakdown({
             </span>
             <span class="dash-tabular text-xs font-bold text-white shrink-0">
               ${escapeHtml(formatCurrencyBRL(card.amount))}
-              <span class="text-slate-400 font-normal">(${card.percentOfTotal}%)</span>
+              <span class="text-slate-400 font-normal">(${card.percentOfCredit}%)</span>
             </span>
           </div>
           <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden mb-1.5">
-            <div class="dash-anim-bar h-full bg-orange-500 rounded-full" data-target-width="${Math.max(card.percentOfTotal, 3)}%" style="width: 0%"></div>
+            <div class="dash-anim-bar h-full bg-orange-500 rounded-full" data-target-width="${Math.max(card.percentOfCredit, 3)}%" style="width: 0%"></div>
           </div>
           <div class="flex items-center justify-between text-[10px] text-slate-400">
             <span class="dash-tabular">À vista: ${escapeHtml(formatCurrencyBRL(card.spotAmount))} • Parc.: ${escapeHtml(formatCurrencyBRL(card.installmentAmount))} (${card.installmentSharePct}%)</span>
@@ -626,7 +670,7 @@ function renderCreditCardBreakdown({
     })
     .join('');
 
-  dashCreditCards.innerHTML = methodSummaryHtml + cardsHtml;
+  dashCreditCards.innerHTML = cardsHtml;
   animateBarsInContainer(dashCreditCards);
 
   if (typeof onSelectCardFilter === 'function') {
@@ -743,6 +787,7 @@ function renderExecutivePulse({
   dashDailyExpense,
   getElementById,
   expenses,
+  historicalMonthsTransactions,
   totalExpense,
   income,
   isSplitByTwoEnabled,
@@ -753,17 +798,18 @@ function renderExecutivePulse({
     income,
     totalExpense,
     expenses,
+    historicalMonthsTransactions,
     isSplitByTwoEnabled,
     selectedMonth,
     selectedYear,
   });
 
   if (dashDailyExpense) {
-    if (pulse.isCurrentMonth && pulse.dailyAverage > 0) {
-      dashDailyExpense.textContent = `Gasto diário de ${formatAbsoluteCurrency(pulse.dailyAverage)}`;
+    if (!pulse.isClosedPastMonth && pulse.estimatedPendingTotal > 0) {
+      dashDailyExpense.textContent = `Lançado: ${formatAbsoluteCurrency(pulse.registeredExpense)} • +${formatAbsoluteCurrency(pulse.estimatedPendingTotal)} est.`;
       dashDailyExpense.classList.remove('hidden');
-    } else if (!pulse.isCurrentMonth && totalExpense > 0) {
-      dashDailyExpense.textContent = `Média: ${formatAbsoluteCurrency(pulse.dailyAverage)}/dia`;
+    } else if (pulse.historicalMonthlyAvg > 0) {
+      dashDailyExpense.textContent = `Média ${pulse.activeHistoricalMonthCount}m: ${formatAbsoluteCurrency(pulse.historicalMonthlyAvg)}`;
       dashDailyExpense.classList.remove('hidden');
     } else {
       dashDailyExpense.classList.add('hidden');
@@ -797,41 +843,59 @@ function renderExecutivePulse({
   }
 
   const burnFill = getElementById('dash-burn-fill');
-  if (burnFill) {
-    const clampedBurn = Math.min(100, Math.max(0, Math.round(pulse.consumedIncomePct)));
-    burnFill.style.width = `${clampedBurn}%`;
-    if (pulse.pacingStatus === 'over') {
-      burnFill.className = 'dash-anim-bar h-full bg-accent-red rounded-full';
-    } else if (pulse.pacingStatus === 'hot' || pulse.pacingStatus === 'warn') {
-      burnFill.className = 'dash-anim-bar h-full bg-amber-400 rounded-full';
-    } else {
-      burnFill.className = 'dash-anim-bar h-full bg-gradient-to-r from-primary to-emerald-400 rounded-full';
-    }
-  }
+  const pendingFill = getElementById('dash-burn-pending-fill');
+  const denominator = income > 0 ? income : Math.max(pulse.forecast, pulse.historicalMonthlyAvg, 1);
 
-  const calendarMarker = getElementById('dash-calendar-marker');
-  if (calendarMarker) {
-    calendarMarker.style.left = `${Math.min(99, Math.max(1, pulse.monthProgressPct))}%`;
-    calendarMarker.classList.toggle('hidden', !pulse.isCurrentMonth);
+  if (burnFill) {
+    const regPct = Math.min(100, Math.max(0, Math.round((pulse.registeredExpense / denominator) * 100)));
+    burnFill.style.width = `${regPct}%`;
+    if (pulse.pacingStatus === 'over') {
+      burnFill.className = 'dash-anim-bar h-full bg-accent-red';
+    } else if (pulse.pacingStatus === 'hot' || pulse.pacingStatus === 'warn') {
+      burnFill.className = 'dash-anim-bar h-full bg-amber-400';
+    } else {
+      burnFill.className = 'dash-anim-bar h-full bg-gradient-to-r from-primary to-emerald-400';
+    }
+
+    if (pendingFill) {
+      const totalBarPct = Math.min(100, Math.max(regPct, Math.round((pulse.forecast / denominator) * 100)));
+      const pendingBarPct = Math.max(0, totalBarPct - regPct);
+      pendingFill.style.width = `${pendingBarPct}%`;
+    }
   }
 
   const burnCaption = getElementById('dash-burn-caption');
   if (burnCaption) {
-    burnCaption.textContent = income > 0
-      ? `${pulse.consumedIncomePct.toFixed(0)}% da receita (${pulse.isCurrentMonth ? `dia ${pulse.currentDay}/${pulse.daysInMonth}` : 'fechado'})`
-      : totalExpense > 0
-        ? 'Sem receita registrada'
-        : 'Sem lançamentos';
+    if (income > 0) {
+      burnCaption.textContent = `${Math.round(pulse.forecastIncomePct)}% da receita prevista`;
+    } else if (pulse.forecast > 0) {
+      burnCaption.textContent = pulse.activeHistoricalMonthCount > 0
+        ? `Base: últimos ${pulse.activeHistoricalMonthCount} meses`
+        : 'Sem receita registrada';
+    } else {
+      burnCaption.textContent = 'Sem lançamentos';
+    }
   }
 
-  const safeAllowanceEl = getElementById('dash-safe-allowance');
-  if (safeAllowanceEl) {
-    if (pulse.safeDailyAllowance !== null && pulse.safeDailyAllowance > 0) {
-      safeAllowanceEl.textContent = `Cota segura: ${formatCurrencyBRL(pulse.safeDailyAllowance)}/dia`;
-    } else if (pulse.isCurrentMonth && income > 0 && pulse.safeDailyAllowance === 0) {
-      safeAllowanceEl.textContent = 'Orçamento mensal esgotado';
+  const pendingHintEl = getElementById('dash-safe-allowance');
+  if (pendingHintEl) {
+    if (!pulse.isClosedPastMonth && pulse.pendingCategories.length > 0) {
+      const names = pulse.pendingCategories.slice(0, 2).map((c) => c.name).join(', ');
+      const extra = pulse.pendingCategories.length > 2 ? ` +${pulse.pendingCategories.length - 2}` : '';
+      pendingHintEl.textContent = `Faltam: ${names}${extra}`;
+      pendingHintEl.title = pulse.pendingCategories
+        .map((c) => `${c.emoji} ${c.name}: ~${formatCurrencyBRL(c.missingEstimate)} pendente`)
+        .join('\n');
+    } else if (!pulse.isClosedPastMonth && pulse.activeHistoricalMonthCount > 0) {
+      pendingHintEl.textContent = 'Cat. habituais lançadas ✓';
+      pendingHintEl.title = 'Todas as categorias habituais dos últimos meses já atingiram a média.';
+    } else if (pulse.deltaVsAvgPct !== null) {
+      const sign = pulse.deltaVsAvgPct >= 0 ? '+' : '';
+      pendingHintEl.textContent = `${sign}${pulse.deltaVsAvgPct.toFixed(0)}% vs média ${pulse.activeHistoricalMonthCount}m`;
+      pendingHintEl.title = '';
     } else {
-      safeAllowanceEl.textContent = pulse.isCurrentMonth ? `${pulse.remainingDays}d restantes` : `${pulse.daysInMonth} dias`;
+      pendingHintEl.textContent = 'Sem histórico anterior';
+      pendingHintEl.title = '';
     }
   }
 
@@ -880,16 +944,14 @@ function renderNetWorthLiquiditySplit({ getElementById, netWorth, savingsService
   }
 }
 
-async function renderInsights({
+function renderInsights({
   dashInsights,
   transactions,
+  prevTransactions,
   totalExpense,
   income,
   selectedMonth,
-  selectedYear,
   isSplitByTwoEnabled,
-  transactionService,
-  isCancelled,
 }) {
   if (!dashInsights) return;
 
@@ -898,7 +960,7 @@ async function renderInsights({
   let generalInsight = '';
 
   if (income === 0 && totalExpense === 0) {
-    statusIcon = 'Auto_awesome';
+    statusIcon = 'auto_awesome';
     statusTone = 'border-slate-700 bg-slate-800/60 text-slate-300';
     generalInsight = 'Nenhuma movimentação neste mês. Registre suas receitas e despesas para destravar o diagnóstico comparativo.';
   } else if (income === 0) {
@@ -927,19 +989,7 @@ async function renderInsights({
   }
 
   const prevMonth = selectedMonth === 1 ? 12 : selectedMonth - 1;
-  const prevYear = selectedMonth === 1 ? selectedYear - 1 : selectedYear;
   const prevMonthName = monthNamesList[prevMonth - 1];
-
-  let prevTransactions = [];
-  try {
-    if (transactionService && typeof transactionService.getTransactions === 'function') {
-      prevTransactions = await transactionService.getTransactions(prevYear, prevMonth);
-    }
-  } catch (err) {
-    console.error('Error fetching previous month transactions for insights:', err);
-  }
-
-  if (typeof isCancelled === 'function' && isCancelled()) return;
 
   const currentNet = income - totalExpense;
   const currentExpenses = transactions.filter((tx) => tx.type === 'Expense');
@@ -1030,7 +1080,7 @@ async function renderInsights({
   dashInsights.innerHTML = `
     <div class="space-y-2.5 dash-view-fade">
       <div class="flex items-start gap-2.5 p-2.5 rounded-xl border ${statusTone} text-xs leading-relaxed">
-        <span class="material-symbols-outlined shrink-0 text-base mt-0.5">${statusIcon.toLowerCase()}</span>
+        <span class="material-symbols-outlined shrink-0 text-base mt-0.5">${statusIcon}</span>
         <div>${generalInsight}</div>
       </div>
       ${balanceInsightHtml}
@@ -1071,6 +1121,7 @@ export async function renderDashboardSection({
 
   const catViewToggle = typeof getElementById === 'function' ? getElementById('dash-cat-view-toggle') : null;
   const visualContainer = typeof getElementById === 'function' ? getElementById('dash-categories-visual') : null;
+  const cardsTotalBadge = typeof getElementById === 'function' ? getElementById('dash-cards-total-badge') : null;
 
   syncCategoryViewToggleUI(catViewToggle, () => {
     triggerContentSwapTransition(dashCategories);
@@ -1095,6 +1146,7 @@ export async function renderDashboardSection({
 
   renderCreditCardBreakdown({
     dashCreditCards,
+    cardsTotalBadge,
     expenses,
     totalExpense,
     isSplitByTwoEnabled,
@@ -1110,11 +1162,13 @@ export async function renderDashboardSection({
     selectedYear,
   });
 
+  // Render immediate baseline pulse before async historical months resolve
   renderExecutivePulse({
     dashForecast,
     dashDailyExpense: typeof getElementById === 'function' ? getElementById('dash-daily-expense') : null,
     getElementById,
     expenses,
+    historicalMonthsTransactions: [],
     totalExpense,
     income,
     isSplitByTwoEnabled,
@@ -1130,22 +1184,49 @@ export async function renderDashboardSection({
     dashNetworth.classList.add('opacity-75');
   }
 
-  const [, netWorth] = await Promise.all([
-    renderInsights({
-      dashInsights,
-      transactions,
-      totalExpense,
-      income,
-      selectedMonth,
-      selectedYear,
-      isSplitByTwoEnabled,
-      transactionService,
-      isCancelled,
-    }),
+  // Fetch the 3 previous months (cached in TransactionService) + Net Worth in parallel
+  const prevPeriods = getPreviousMonthPeriods(selectedYear, selectedMonth, 3);
+  const fetchMonthSafe = async ({ year, month }) => {
+    if (!transactionService || typeof transactionService.getTransactions !== 'function') return [];
+    try {
+      const rows = await transactionService.getTransactions(year, month);
+      return Array.isArray(rows) ? rows : [];
+    } catch (err) {
+      console.warn(`Erro ao carregar histórico de ${month}/${year}:`, err);
+      return [];
+    }
+  };
+
+  const [historicalMonthsTransactions, netWorth] = await Promise.all([
+    Promise.all(prevPeriods.map(fetchMonthSafe)),
     transactionService.getNetWorth(selectedYear, selectedMonth, isSplitByTwoEnabled),
   ]);
 
   if (checkCancelled()) return;
+
+  // Update historical forecast & insights with real 3-month history
+  renderExecutivePulse({
+    dashForecast,
+    dashDailyExpense: typeof getElementById === 'function' ? getElementById('dash-daily-expense') : null,
+    getElementById,
+    expenses,
+    historicalMonthsTransactions,
+    totalExpense,
+    income,
+    isSplitByTwoEnabled,
+    selectedMonth,
+    selectedYear,
+  });
+
+  renderInsights({
+    dashInsights,
+    transactions,
+    prevTransactions: historicalMonthsTransactions[0] || [],
+    totalExpense,
+    income,
+    selectedMonth,
+    isSplitByTwoEnabled,
+  });
 
   dashNetworth.dataset.hasRendered = 'true';
   dashNetworth.classList.remove('opacity-75');
